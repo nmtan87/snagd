@@ -109,28 +109,49 @@ class DepopPageSource(Source):
     name = "depop"
 
     def __init__(self, country: str = "gb", currency: str = "GBP"):
-        self.country, self.currency = country, currency
-        try:
-            from curl_cffi import requests as cr
-            self.session = cr.Session(impersonate="chrome")
-        except ImportError:                       # plain requests is blocked, but don't crash
-            import requests
-            self.session = requests.Session()
-        self.session.headers.update({"Accept-Language": "en-GB,en;q=0.9"})
         import os
-        if os.environ.get("SCRAPE_PROXY"):        # residential proxy when running on a server
-            self.session.proxies = {"http": os.environ["SCRAPE_PROXY"], "https": os.environ["SCRAPE_PROXY"]}
+        self.country, self.currency = country, currency
+        self.proxy = os.environ.get("SCRAPE_PROXY") or None
         self.base = "https://www.depop.com" if country in ("gb", "") else f"https://www.depop.com/{country}"
         self._last = 0.0
+
+    @staticmethod
+    def _session(proxy=None):
+        # A fresh session per request: Cloudflare cookies picked up on one IP get a 403
+        # once a rotating proxy hands us another IP, and then every later search fails.
+        try:
+            from curl_cffi import requests as cr
+            s = cr.Session(impersonate="chrome")   # chrome passes; safari fingerprint gets 403
+        except ImportError:                       # plain requests is blocked, but don't crash
+            import requests
+            s = requests.Session()
+        s.headers.update({"Accept-Language": "en-GB,en;q=0.9"})
+        if proxy:
+            s.proxies = {"http": proxy, "https": proxy}
+        return s
+
+    def _get(self, query: str, proxy=None):
+        r = self._session(proxy).get(f"{self.base}/search/", params={"q": query, "sort": "newlyListed"},
+                                     headers={"Accept": "text/html"}, timeout=25)
+        if proxy:
+            from .. import proxy_budget
+            proxy_budget.add(len(getattr(r, "content", b"") or b""))
+        return r
 
     def search(self, query: str, limit: int = 30) -> list[Listing]:
         wait = 2.0 - (time.time() - self._last)  # be gentle: ~1 page every 2s at most
         if wait > 0:
             time.sleep(wait)
-        r = self.session.get(f"{self.base}/search/", params={"q": query, "sort": "newlyListed"},
-                             headers={"Accept": "text/html"}, timeout=25)
+        # Depop currently serves the server's own IP, so try that first (no proxy data used)
+        # and only fall back to the residential proxy if Depop refuses it.
+        try:
+            r = self._get(query)
+            if r.status_code in (403, 429) and self.proxy:
+                r = self._get(query, self.proxy)
+        except Exception:
+            if not self.proxy:
+                raise
+            r = self._get(query, self.proxy)
         self._last = time.time()
-        from .. import proxy_budget
-        proxy_budget.add(len(getattr(r, "content", b"") or b""))
         r.raise_for_status()
         return parse_search_page(r.text, "https://www.depop.com", self.currency)[:limit]
