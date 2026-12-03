@@ -1,0 +1,10 @@
+[Unit]
+Description=Cloudflare tunnel for app.snagd.uk
+After=network-online.target snagd-web.service
+[Service]
+User=snagd
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run --cred-file /opt/snagd/.cloudflared/tunnel.json --url http://127.0.0.1:8000 535b1128-ca17-42a7-855f-c77efa53b74e
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target

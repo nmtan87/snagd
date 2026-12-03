@@ -1,0 +1,13 @@
+[Unit]
+Description=Snagd web app
+After=network-online.target
+[Service]
+User=snagd
+WorkingDirectory=/opt/snagd/app
+ExecStart=/opt/snagd/venv/bin/uvicorn snagd.webapi:app --host 127.0.0.1 --port 8000 --proxy-headers
+Restart=always
+RestartSec=5
+StandardOutput=append:/opt/snagd/app/web_log.txt
+StandardError=append:/opt/snagd/app/web_log.txt
+[Install]
+WantedBy=multi-user.target

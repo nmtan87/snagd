@@ -1,0 +1,6 @@
+[Unit]
+Description=Snagd: deploy new commits from GitHub
+[Service]
+Type=oneshot
+User=snagd
+ExecStart=/bin/bash /opt/snagd/app/deploy/deploy.sh

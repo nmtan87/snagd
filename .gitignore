@@ -1,0 +1,22 @@
+# secrets and data: never in git
+.env
+*.db
+*.db-shm
+*.db-wal
+backups/
+migrate/
+# logs and runtime state
+*_log.txt*
+*_log.txt
+poller_stderr.txt
+deploy_last_test.txt
+watchdog_state.json
+reset_links_log.txt
+# probes, scratch and local data
+*_probe_*.json
+*_probe_*.html
+*_probe_log.txt
+handtest*.csv
+daily_latest.csv
+__pycache__/
+*.pyc

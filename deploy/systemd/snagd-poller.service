@@ -1,0 +1,13 @@
+[Unit]
+Description=Snagd poller (searches Vinted, eBay, Depop)
+After=network-online.target snagd-web.service
+[Service]
+User=snagd
+WorkingDirectory=/opt/snagd/app
+ExecStart=/opt/snagd/venv/bin/python run.py --loop
+Restart=always
+RestartSec=30
+StandardOutput=null
+StandardError=append:/opt/snagd/app/poller_stderr.txt
+[Install]
+WantedBy=multi-user.target

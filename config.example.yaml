@@ -1,0 +1,37 @@
+# Snagd hunts. Copy to config.yaml and edit (or use: python run.py --add).
+# Each hunt is one thing you're hunting. Add as many as you like.
+
+# How often to poll, in seconds, when running with --loop.
+# 60-180s is a sensible range — faster risks getting blocked by Vinted/Depop.
+poll_interval_seconds: 120
+
+hunts:
+  - name: "Patagonia navy gilet — M"
+    query: "patagonia gilet"
+    # Synonyms are auto-expanded (gilet -> vest, bodywarmer), so this one hunt
+    # also catches US-worded "patagonia vest". Set expand_synonyms: false to turn off.
+    # Add extra raw queries here too if you want:
+    also_search: ["patagonia nano puff"]
+    # Colours are FLAGGED, not filtered — most listings omit colour from the title,
+    # so we don't reject those; the alert says "navy ✓" or "colour not stated".
+    colors: ["navy", "blue"]
+    sizes: ["M", "Medium"]
+    exclude: ["kids", "dog", "baby"]
+    max_price: 90
+    sources: ["ebay", "vinted", "depop"]
+
+  - name: "Arc'teryx Beta AR — M"
+    query: "arcteryx beta ar"
+    require_all: ["beta"]          # every word must be in the title (whole-word)
+    exclude: ["kids", "replica", "rep"]
+    sizes: ["M", "Medium"]
+    max_price: 220
+    min_price: 60                  # floor — filters obvious fakes
+    sources: ["ebay", "vinted", "depop"]
+
+  - name: "Barbour Bedale waxed jacket"
+    query: "barbour bedale"
+    expand_synonyms: false         # 'jacket'/'coat' expansion not wanted here
+    exclude: ["dog", "kids"]
+    max_price: 90
+    sources: ["ebay", "vinted"]

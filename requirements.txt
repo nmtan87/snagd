@@ -1,0 +1,6 @@
+requests>=2.31
+PyYAML>=6.0
+curl_cffi>=0.7
+fastapi>=0.110
+uvicorn>=0.29
+pywebpush>=2.0
