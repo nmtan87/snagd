@@ -43,7 +43,8 @@ echo "== 6/8 code from GitHub (read-only deploy key)"
 sudo -u snagd mkdir -p $HOME_DIR/.ssh && chmod 700 $HOME_DIR/.ssh
 [ -f $HOME_DIR/.ssh/id_ed25519 ] || sudo -u snagd ssh-keygen -q -t ed25519 -N "" -C "snagd-server" -f $HOME_DIR/.ssh/id_ed25519
 sudo -u snagd bash -c "ssh-keyscan -q github.com >> $HOME_DIR/.ssh/known_hosts 2>/dev/null"
-until sudo -u snagd git ls-remote "$REPO" >/dev/null 2>&1; do
+export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new"
+until sudo -u snagd -H env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git ls-remote "$REPO" >/dev/null 2>&1; do
   echo
   echo "   Add this as a deploy key: github.com/nmtan87/snagd -> Settings -> Deploy keys -> Add deploy key"
   echo "   (title: snagd-server, leave 'Allow write access' OFF):"
@@ -51,8 +52,9 @@ until sudo -u snagd git ls-remote "$REPO" >/dev/null 2>&1; do
   cat $HOME_DIR/.ssh/id_ed25519.pub
   echo
   read -r -p "   Press Enter once it's added... " </dev/tty
+  sudo -u snagd -H env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git ls-remote "$REPO" 2>&1 | tail -2 | sed 's/^/   github says: /'
 done
-[ -d $APP/.git ] || sudo -u snagd git clone -q "$REPO" $APP
+[ -d $APP/.git ] || sudo -u snagd -H env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git clone -q "$REPO" $APP
 
 echo "== 7/8 Python environment"
 sudo -u snagd python3 -m venv $HOME_DIR/venv
