@@ -44,6 +44,7 @@ sudo -u snagd mkdir -p $HOME_DIR/.ssh && chmod 700 $HOME_DIR/.ssh
 [ -f $HOME_DIR/.ssh/id_ed25519 ] || sudo -u snagd ssh-keygen -q -t ed25519 -N "" -C "snagd-server" -f $HOME_DIR/.ssh/id_ed25519
 sudo -u snagd bash -c "ssh-keyscan -q github.com >> $HOME_DIR/.ssh/known_hosts 2>/dev/null"
 export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new"
+cd $HOME_DIR      # git run as snagd must not start inside /root, which it can't read
 until sudo -u snagd -H env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git ls-remote "$REPO" >/dev/null 2>&1; do
   echo
   echo "   Add this as a deploy key: github.com/nmtan87/snagd -> Settings -> Deploy keys -> Add deploy key"
@@ -52,7 +53,7 @@ until sudo -u snagd -H env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git ls-remote "$RE
   cat $HOME_DIR/.ssh/id_ed25519.pub
   echo
   read -r -p "   Press Enter once it's added... " </dev/tty
-  sudo -u snagd -H env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git ls-remote "$REPO" 2>&1 | tail -2 | sed 's/^/   github says: /'
+  sudo -u snagd -H env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git ls-remote "$REPO" 2>&1 | tail -2 | sed 's/^/   github says: /' || true
 done
 [ -d $APP/.git ] || sudo -u snagd -H env GIT_SSH_COMMAND="$GIT_SSH_COMMAND" git clone -q "$REPO" $APP
 
