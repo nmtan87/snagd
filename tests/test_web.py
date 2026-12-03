@@ -362,3 +362,42 @@ def test_status_page_needs_key_and_hides_emails(monkeypatch):
     r = c.get("/api/status?key=" + "k" * 32)
     assert r.status_code == 200 and "counts" in r.json()
     assert "@x.com" not in r.text
+
+
+def test_hunts_expire_extend_and_found():
+    import time as _t
+    from snagd.db import HuntDB
+    c = client("exp@x.com")
+    h = c.post("/api/hunts", json=RETRO).json()
+    assert h["state"] == "on" and 13.9 * 86400 < h["expires_at"] - _t.time() <= 14 * 86400
+    live = lambda: [x.id for x in HuntDB(DB).all_active_hunts()]
+    assert h["id"] in live()
+    wa.connect(DB).execute("UPDATE hunts SET expires_at=? WHERE id=?", (_t.time() - 1, h["id"]))
+    assert h["id"] not in live()                                           # expired: poller skips it
+    assert [x for x in c.get("/api/hunts").json() if x["id"] == h["id"]][0]["state"] == "expired"
+    assert c.post("/api/hunts", json={**RETRO, "name": "slot freed"}).status_code == 200   # expired doesn't count
+    wa.connect(DB).execute("UPDATE hunts SET active=0 WHERE name='slot freed'")
+    e = c.post(f"/api/hunts/{h['id']}/extend").json()
+    assert e["state"] == "on" and h["id"] in live()
+    f = c.post(f"/api/hunts/{h['id']}/found").json()
+    assert f["state"] == "found" and h["id"] not in live()
+
+
+def test_lifecycle_reminds_once_and_pauses_idle():
+    import time as _t
+    from snagd import lifecycle
+    from snagd.db import HuntDB
+    sent = []
+    fake = lambda db, acct, p: sent.append((acct, p["title"])) or 1
+    c = client("life@x.com")
+    acct = wa.connect(DB).execute("SELECT id FROM web_accounts WHERE email='life@x.com'").fetchone()[0]
+    h = c.post("/api/hunts", json=RETRO).json()
+    wa.connect(DB).execute("UPDATE hunts SET expires_at=? WHERE id=?", (_t.time() + 86400, h["id"]))
+    lifecycle.run(DB, push=fake); lifecycle.run(DB, push=fake)
+    assert sent.count((acct, "⏳ Still hunting?")) == 1                     # reminded once
+    wa.connect(DB).execute("UPDATE web_accounts SET last_seen=? WHERE id=?", (_t.time() - 30 * 86400, acct))
+    r = lifecycle.run(DB, push=fake)
+    assert r["paused_hunts"] >= 1 and (acct, "Snagd paused your hunts") in sent
+    assert h["id"] not in [x.id for x in HuntDB(DB).all_active_hunts()]
+    c.get("/api/me")                                                        # coming back clears the idle flag
+    assert wa.connect(DB).execute("SELECT idle_paused_at FROM web_accounts WHERE id=?", (acct,)).fetchone()[0] is None

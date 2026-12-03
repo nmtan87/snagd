@@ -52,6 +52,10 @@ def conn():
     return wa.connect(db_path())
 
 
+def hunt_days() -> int:
+    return int(env("HUNT_DAYS", "14"))
+
+
 def plan_limit(plan: str) -> int:
     return int(env("PAID_HUNTS", "10")) if plan == "founding" else int(env("FREE_HUNTS", "5"))
 
@@ -102,6 +106,8 @@ def current(request: Request) -> dict:
         raise HTTPException(401, "Log in first.")
     u = dict(r)
     u["chat_id"] = wa.chat_id_for(u["id"])
+    if not u.get("last_seen") or u["last_seen"] < time.time() - 3600:
+        conn().execute("UPDATE web_accounts SET last_seen=?, idle_paused_at=NULL WHERE id=?", (time.time(), u["id"]))
     return u
 
 
@@ -217,7 +223,11 @@ def hunt_out(row) -> dict:
             "exclude": [x for x in d.get("exclude", []) if x not in SEED_EXCLUDE],
             "sizes": [x for x in d.get("sizes", []) if x not in sum(SIZE_ALIASES.values(), [])],
             "colors": d.get("colors", []), "max_price": d.get("max_price"),
-            "min_price": d.get("min_price"), "sites": d.get("sources", []), "active": bool(row["active"])}
+            "min_price": d.get("min_price"), "sites": d.get("sources", []), "active": bool(row["active"]),
+            "expires_at": row["expires_at"], "found_at": row["found_at"],
+            "state": ("found" if row["found_at"] and not row["active"] else
+                      "expired" if row["expires_at"] and row["expires_at"] < time.time() else
+                      "on" if row["active"] else "paused")}
 
 
 # ---------------- account ----------------
@@ -269,6 +279,7 @@ def me(u: dict = Depends(current)):
             "country_sites": [s for s in SITES if (s != "ebay" or ci["ebay"]) and (s != "depop" or ci["depop"])],
             "countries": [{"code": k, "name": v[0]} for k, v in COUNTRIES.items()], "hunt_limit": plan_limit(u["plan"]), "active_hunts": n,
             "devices": dev, "vapid_public_key": env("VAPID_PUBLIC_KEY") or None, "sites": list(SITES),
+            "hunt_days": hunt_days(),
             "checkout_url": (f"{link}?{urlencode({'client_reference_id': u['id'], 'prefilled_email': u['email']})}"
                              if link and u["plan"] != "founding" else None)}
 
@@ -398,8 +409,9 @@ def _own(hid: int, u: dict):
 
 
 def _check_limit(u: dict, exclude_id=None):
-    n = conn().execute("SELECT COUNT(*) FROM hunts WHERE chat_id=? AND active=1 AND id IS NOT ?",
-                       (u["chat_id"], exclude_id)).fetchone()[0]
+    n = conn().execute("SELECT COUNT(*) FROM hunts WHERE chat_id=? AND active=1 AND id IS NOT ? "
+                       "AND (expires_at IS NULL OR expires_at > ?)",
+                       (u["chat_id"], exclude_id, time.time())).fetchone()[0]
     lim = plan_limit(u["plan"])
     if n >= lim:
         raise HTTPException(402, f"Free accounts run {lim} hunts at a time. Founding members run "
@@ -421,15 +433,18 @@ def create_hunt(h: HuntIn, u: dict = Depends(current)):
     if h.active:
         _check_limit(u)
     hunt = h.to_hunt(u["country"])
-    cur = conn().execute("INSERT INTO hunts (chat_id, name, config, active, created_at) VALUES (?,?,?,?,?)",
-                         (u["chat_id"], hunt.name, json.dumps(hunt.to_dict()), int(h.active), time.time()))
+    cur = conn().execute("INSERT INTO hunts (chat_id, name, config, active, created_at, expires_at) VALUES (?,?,?,?,?,?)",
+                         (u["chat_id"], hunt.name, json.dumps(hunt.to_dict()), int(h.active), time.time(),
+                          time.time() + hunt_days() * 86400))
     return hunt_out(_own(cur.lastrowid, u))
 
 
 @app.put("/api/hunts/{hid}")
 def update_hunt(hid: int, h: HuntIn, u: dict = Depends(current)):
     old = _own(hid, u)
-    if h.active and not old["active"]:
+    expired = bool(old["expires_at"] and old["expires_at"] < time.time())
+    restarting = h.active and (not old["active"] or expired)
+    if restarting:
         _check_limit(u, exclude_id=hid)
     hunt = h.to_hunt(u["country"])
     before = json.loads(old["config"])
@@ -437,6 +452,28 @@ def update_hunt(hid: int, h: HuntIn, u: dict = Depends(current)):
         conn().execute("DELETE FROM web_source_primed WHERE hunt_id=?", (hid,))  # new criteria: quiet first pass again
     conn().execute("UPDATE hunts SET name=?, config=?, active=? WHERE id=? AND chat_id=?",
                    (hunt.name, json.dumps(hunt.to_dict()), int(h.active), hid, u["chat_id"]))
+    if restarting:
+        conn().execute("UPDATE hunts SET expires_at=?, reminded=0, found_at=NULL WHERE id=?",
+                       (time.time() + hunt_days() * 86400, hid))
+    return hunt_out(_own(hid, u))
+
+
+@app.post("/api/hunts/{hid}/extend")
+def extend_hunt(hid: int, u: dict = Depends(current)):
+    """Another HUNT_DAYS (also used by the 'Still hunting?' push)."""
+    old = _own(hid, u)
+    if not old["active"] or (old["expires_at"] and old["expires_at"] < time.time()):
+        _check_limit(u, exclude_id=hid)
+    conn().execute("UPDATE hunts SET active=1, expires_at=?, reminded=0, found_at=NULL WHERE id=?",
+                   (time.time() + hunt_days() * 86400, hid))
+    return hunt_out(_own(hid, u))
+
+
+@app.post("/api/hunts/{hid}/found")
+def found_hunt(hid: int, u: dict = Depends(current)):
+    """'Got it': the user snagged the piece, so stop searching for it."""
+    _own(hid, u)
+    conn().execute("UPDATE hunts SET active=0, found_at=? WHERE id=?", (time.time(), hid))
     return hunt_out(_own(hid, u))
 
 
@@ -559,6 +596,7 @@ def status(key: str = ""):
         "poller": {"last_cycle_seconds_ago": poller["last_cycle"],
                    "sites_last_30min": {k: {"ok": poller["oks"][k], "failed": poller["fails"][k]} for k in poller["oks"]}},
         "watchdog": {"open_problems": wd.get("open", {}), "last_backup": wd.get("last_backup")},
+        "proxy_budget": __import__("snagd.proxy_budget", fromlist=["x"]).status(c),
         "counts": {"accounts": q("SELECT COUNT(*) FROM web_accounts"),
                    "accounts_with_alerts_on": q("SELECT COUNT(DISTINCT account_id) FROM web_push_subs"),
                    "active_hunts": q("SELECT COUNT(*) FROM hunts WHERE active=1"),

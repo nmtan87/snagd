@@ -130,5 +130,7 @@ class DepopPageSource(Source):
         r = self.session.get(f"{self.base}/search/", params={"q": query, "sort": "newlyListed"},
                              headers={"Accept": "text/html"}, timeout=25)
         self._last = time.time()
+        from .. import proxy_budget
+        proxy_budget.add(len(getattr(r, "content", b"") or b""))
         r.raise_for_status()
         return parse_search_page(r.text, "https://www.depop.com", self.currency)[:limit]

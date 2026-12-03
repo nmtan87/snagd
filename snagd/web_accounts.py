@@ -99,7 +99,15 @@ def connect(path: str) -> sqlite3.Connection:
             c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA foreign_keys=ON")
         c.executescript(SCHEMA)
-        if "country" not in [r[1] for r in c.execute("PRAGMA table_info(web_accounts)")]:
+        acols = [r[1] for r in c.execute("PRAGMA table_info(web_accounts)")]
+        if "last_seen" not in acols:
+            c.execute("ALTER TABLE web_accounts ADD COLUMN last_seen REAL")
+            c.execute("ALTER TABLE web_accounts ADD COLUMN idle_paused_at REAL")
+        # web hunts made before expiry existed: give them a fresh 30 days rather than forever
+        import os as _os, time as _t
+        c.execute("UPDATE hunts SET expires_at=? WHERE expires_at IS NULL AND chat_id < ?",
+                  (_t.time() + int(_os.environ.get("HUNT_DAYS", "14")) * 86400, WEB_CHAT_BASE))
+        if "country" not in acols:
             c.execute("ALTER TABLE web_accounts ADD COLUMN country TEXT NOT NULL DEFAULT 'GB'")
         if "initial" not in [r[1] for r in c.execute("PRAGMA table_info(web_alerts)")]:
             c.execute("ALTER TABLE web_alerts ADD COLUMN initial INTEGER NOT NULL DEFAULT 0")

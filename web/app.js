@@ -139,6 +139,12 @@ function huntMeta(h) {
   if (h.sizes.length) bits.push(`<span class="tag">${esc(h.sizes.join(" · "))}</span>`);
   h.sites.forEach(s => bits.push(`<span class="tag site">${SITES[s] || esc(s)}</span>`));
   if (h.alerts) bits.push(`<span class="tag">${h.alerts} found</span>`);
+  if (h.state === "found") bits.push(`<span class="tag" style="background:#e5f2ea;color:#2f6b4f">Snagged ✓</span>`);
+  else if (h.state === "expired") bits.push(`<span class="tag" style="background:#f6e7e3;color:#a23b2a">Ended</span>`);
+  else if (h.active && h.expires_at) {
+    const d = Math.max(0, Math.ceil((h.expires_at - Date.now() / 1000) / 86400));
+    bits.push(`<span class="tag">${d <= 2 ? "⏳ " : ""}${d} day${d === 1 ? "" : "s"} left</span>`);
+  }
   return bits.join("");
 }
 
@@ -155,7 +161,7 @@ async function renderHunts() {
   const pushOff = !me.devices;
   view.innerHTML = `
     <h1>Your hunts</h1>
-    <p class="lede">${hunts.length ? "Snagd checks these every few minutes." : "Nothing on the list yet."}</p>
+    <p class="lede">${hunts.length ? `Snagd checks these every few minutes. Each hunt runs for ${me.hunt_days || 14} days; extend it any time.` : "Nothing on the list yet."}</p>
     ${pushOff && hunts.length ? `<a class="card tint banner" href="#/settings" style="text-decoration:none;color:inherit;margin-bottom:12px">
        <div><b>Turn on alerts</b><span class="small muted">You won't hear about matches until you do.</span></div><span>→</span></a>` : ""}
     <div class="stack">${hunts.map(h => `
@@ -165,11 +171,17 @@ async function renderHunts() {
           <div class="small muted">“${esc(h.query)}”</div>
           <div class="meta">${huntMeta(h)}</div>
         </a>
-        <label class="switch" aria-label="Hunt on/off"><input type="checkbox" data-id="${h.id}" ${h.active ? "checked" : ""}><i></i></label>
+        ${h.state === "expired" || h.state === "found" || (h.active && h.expires_at && h.expires_at - Date.now() / 1000 < 3 * 86400)
+          ? `<button class="btn ghost" data-extend="${h.id}" style="min-height:38px;padding:8px 12px;font-size:14px">${h.state === "on" ? `+${me.hunt_days || 14} days` : "Restart"}</button>`
+          : `<label class="switch" aria-label="Hunt on/off"><input type="checkbox" data-id="${h.id}" ${h.active ? "checked" : ""}><i></i></label>`}
       </div>`).join("")}
     </div>
     ${hunts.length ? planBanner() : `<div class="empty"><div class="big">🎯</div>What's the one you can't find?</div>`}
     <a class="btn primary fab" href="#/hunt/new">＋ New hunt</a>`;
+  view.querySelectorAll("[data-extend]").forEach(b => (b.onclick = async () => {
+    try { await api(`/api/hunts/${b.dataset.extend}/extend`, { method: "POST" }); toast(`Hunting for another ${me.hunt_days || 14} days 🎯`); renderHunts(); }
+    catch (e) { toast(e.message); }
+  }));
   view.querySelectorAll(".switch input").forEach(cb => (cb.onchange = async () => {
     const h = hunts.find(x => x.id == cb.dataset.id);
     try { await api(`/api/hunts/${h.id}`, { method: "PUT", body: { ...h, active: cb.checked } }); renderHunts(); }
@@ -257,6 +269,11 @@ async function renderHuntForm(id) {
 
 async function renderAlerts() {
   const alerts = await api("/api/alerts");
+  setTimeout(() => view.querySelectorAll("[data-got]").forEach(b => (b.onclick = async e => {
+    e.preventDefault(); e.stopPropagation();
+    try { await api(`/api/hunts/${b.dataset.got}/found`, { method: "POST" }); toast("Nice snag 🎯 Hunt stopped."); renderAlerts(); }
+    catch (err) { toast(err.message); }
+  })), 0);
   localStorageSafe("seen", alerts[0]?.ts || 0); updateBadge(0);
   view.innerHTML = `
     <h1>Alerts</h1>
@@ -272,6 +289,7 @@ async function renderAlerts() {
           </div>
           ${a.comp ? `<div class="h">${esc(a.comp)}</div>` : ""}
           <div class="h">${esc(a.hunt_name)} · ${ago(a.ts)}</div>
+          ${a.hunt_id ? `<button class="linkbtn small" data-got="${a.hunt_id}" style="padding:6px 0 0">Got it? Stop this hunt</button>` : ""}
         </div>
       </a>`).join("")}
     </div>

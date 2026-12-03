@@ -1,5 +1,5 @@
 /* Snagd service worker: push alerts + offline app shell. */
-const SHELL = "snagd-shell-v2";  // bump on every release so phones drop the old copy
+const SHELL = "snagd-shell-v3";  // bump on every release so phones drop the old copy
 const FILES = ["/", "/app.js", "/styles.css", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", e => {

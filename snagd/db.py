@@ -55,6 +55,12 @@ class HuntDB:
             );
             """
         )
+        # Auto-stop columns (added Dec 2026): expires_at NULL = never (Telegram/YAML hunts);
+        # reminded = "still hunting?" push sent; found_at = user tapped "Got it".
+        cols = [r[1] for r in self.conn.execute("PRAGMA table_info(hunts)")]
+        for col, decl in (("expires_at", "REAL"), ("reminded", "INTEGER NOT NULL DEFAULT 0"), ("found_at", "REAL")):
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE hunts ADD COLUMN {col} {decl}")
         self.conn.commit()
 
     # ---- users --------------------------------------------------------------
@@ -139,8 +145,9 @@ class HuntDB:
             SELECT h.* FROM hunts h
             JOIN users u ON u.chat_id = h.chat_id
             WHERE h.active = 1 AND u.active = 1 AND u.paused = 0
+              AND (h.expires_at IS NULL OR h.expires_at > ?)
             ORDER BY h.chat_id, h.id
-            """
+            """, (time.time(),)
         ).fetchall()
         return [self._row_to_hunt(r) for r in rows]
 

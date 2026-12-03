@@ -76,12 +76,30 @@ class Engine:
         # Search Depop every Nth cycle only: its page is ~450KB, so through a paid proxy it's
         # the main cost. 1 = every cycle (default on a home connection).
         self._depop_every = max(1, int(os.environ.get("DEPOP_EVERY", "1")))
+        from . import proxy_budget
+        self._budget_level = proxy_budget.status(self.db.conn)["level"] if proxy_budget.enabled() else 0
+        self._depop_every *= {0: 1, 1: 2, 2: 4, 3: 1}[self._budget_level]
         self.cycle_requests = 0
         for hunt in self.db.all_active_hunts():
             new_count += self._run_hunt(hunt, notify=notify and not prime, prime=prime)
         log.info("cycle: %d site requests for %d distinct searches", self.cycle_requests, len(self._cycle_cache))
         if self._site_stats:
             log.info("sites: %s", " ".join(f"{k}={v[0]}ok/{v[1]}fail" for k, v in sorted(self._site_stats.items())))
+        from . import proxy_budget
+        if proxy_budget.enabled():
+            proxy_budget.flush(self.db.conn)
+            st = proxy_budget.status(self.db.conn)
+            log.info("proxy budget: %.2f of %.0f GB used, projected %s GB, level %d",
+                     st["used_gb"], st["budget_gb"], st["projected_gb"], st["level"])
+            prev = self.db.get_meta("proxy_level", "0")
+            if str(st["level"]) != prev:
+                self.db.set_meta("proxy_level", str(st["level"]))
+                try:
+                    from .watchdog import notify_owner
+                    notify_owner("📶 Snagd data budget", proxy_budget.MESSAGES[st["level"]]
+                                 + f" ({st['used_gb']} of {st['budget_gb']:.0f} GB used)")
+                except Exception:
+                    log.exception("budget notify failed")
         return new_count
 
     def _search(self, source, src_name: str, country: str, term: str) -> list:
@@ -91,6 +109,9 @@ class Engine:
             return source.safe_search(term)
         if src_name == "depop" and self._cycle_no % getattr(self, "_depop_every", 1):
             return []                                  # Depop's turn hasn't come round this cycle
+        level = getattr(self, "_budget_level", 0)
+        if src_name in ("vinted", "depop") and (level == 3 or (level == 2 and src_name == "vinted" and self._cycle_no % 2)):
+            return []                                  # proxy data budget: throttled
         if key not in cache:
             stats = self._site_stats.setdefault(src_name, [0, 0])
             from .sources.base import Source as _Base

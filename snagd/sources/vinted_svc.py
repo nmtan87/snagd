@@ -50,6 +50,11 @@ def _cookie(s, name):
     return None
 
 
+def _meter(r) -> None:
+    from .. import proxy_budget
+    proxy_budget.add(len(getattr(r, "content", b"") or b""))
+
+
 class VintedSource(Source):
     name = "vinted"
 
@@ -66,6 +71,7 @@ class VintedSource(Source):
 
     def _bootstrap(self) -> None:
         r = self.session.get(self.www, headers={"Accept": "text/html,application/xhtml+xml"}, timeout=20)
+        _meter(r)
         r.raise_for_status()
         if not _cookie(self.session, "access_token_web"):
             raise RuntimeError("Vinted gave no access_token_web cookie (blocked? install curl_cffi)")
@@ -92,9 +98,11 @@ class VintedSource(Source):
         if max_price:                      # blank price filters -> HTTP 400, so only send if set
             params["price_to"] = f"{max_price:.0f}"
         r = self.session.get(self.api, params=params, headers=self._headers(), timeout=20)
+        _meter(r)
         if r.status_code in (401, 403):
             self._bootstrap()
             r = self.session.get(self.api, params=params, headers=self._headers(), timeout=20)
+            _meter(r)
         r.raise_for_status()
         return [self._to_listing(it) for it in (r.json().get("items") or [])]
 

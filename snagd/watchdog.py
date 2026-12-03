@@ -183,6 +183,13 @@ def check_once(state: dict, now: datetime | None = None, act: bool = True) -> di
         for key in [k for k in state["open"] if k not in probs]:   # recovered -> all clear
             notify_owner("✅ Snagd recovered", f"{key.replace('site:', '').title()} is working again.")
             state["open"].pop(key)
+        try:                                                 # hunt auto-stops (reminders, idle pause)
+            from . import lifecycle
+            r = lifecycle.run(str(ROOT / "snagd.db"))
+            if any(r.values()):
+                log.info("lifecycle: %s", r)
+        except Exception:
+            log.exception("lifecycle failed")
         if now.hour == BACKUP_HOUR and state.get("last_backup") != now.strftime("%Y-%m-%d"):
             dest = backup(now)
             state["last_backup"] = now.strftime("%Y-%m-%d")
