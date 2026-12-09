@@ -77,7 +77,11 @@ class Engine:
         # the main cost. 1 = every cycle (default on a home connection).
         self._depop_every = max(1, int(os.environ.get("DEPOP_EVERY", "1")))
         from . import proxy_budget
-        self._budget_level = proxy_budget.status(self.db.conn)["level"] if proxy_budget.enabled() else 0
+        if proxy_budget.enabled():
+            raw = proxy_budget.status(self.db.conn)
+            self._budget_level = proxy_budget.settle(raw, int(self.db.get_meta("proxy_level", "0") or 0))
+        else:
+            self._budget_level = 0
         self._depop_every *= {0: 1, 1: 2, 2: 4, 3: 1}[self._budget_level]
         self.cycle_requests = 0
         for hunt in self.db.all_active_hunts():
@@ -91,12 +95,15 @@ class Engine:
             st = proxy_budget.status(self.db.conn)
             log.info("proxy budget: %.2f of %.0f GB used, projected %s GB, level %d",
                      st["used_gb"], st["budget_gb"], st["projected_gb"], st["level"])
-            prev = self.db.get_meta("proxy_level", "0")
-            if str(st["level"]) != prev:
-                self.db.set_meta("proxy_level", str(st["level"]))
+            prev = int(self.db.get_meta("proxy_level", "0") or 0)
+            level = proxy_budget.settle(st, prev)
+            if level != prev:
+                self.db.set_meta("proxy_level", str(level))
+                log.info("proxy budget level %d -> %d", prev, level)
+            if level > prev:                          # only ping when things get tighter
                 try:
                     from .watchdog import notify_owner
-                    notify_owner("📶 Snagd data budget", proxy_budget.MESSAGES[st["level"]]
+                    notify_owner("📶 Snagd data budget", proxy_budget.MESSAGES[level]
                                  + f" ({st['used_gb']} of {st['budget_gb']:.0f} GB used)")
                 except Exception:
                     log.exception("budget notify failed")

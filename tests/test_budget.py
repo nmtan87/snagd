@@ -66,3 +66,14 @@ def test_engine_stops_proxied_sites_at_level_3(monkeypatch, tmp_path):
     eng.sources = {"vinted": S("vinted"), "ebay": S("ebay")}
     eng.run_once()
     assert "vinted" not in calls and "ebay" in calls and "notified" in calls
+
+
+def test_settle_hysteresis():
+    from snagd.proxy_budget import settle
+    st = lambda level, proj: {"level": level, "budget_gb": 15, "projected_gb": proj}
+    assert settle(st(2, 16), 0) == 2                 # rises straight away
+    assert settle(st(1, 14), 2) == 2                 # just under budget: hold at 2
+    assert settle(st(1, 13), 2) == 1                 # comfortably under (13 < 13.5): step down
+    assert settle(st(0, 11.5), 1) == 1               # 11.5 > 0.9*12: hold
+    assert settle(st(0, 10), 1) == 0
+    assert settle(st(0, None), 3) == 0               # new month resets

@@ -71,3 +71,69 @@ def test_backup_rotates(tmp_path, monkeypatch):
     files = sorted((tmp_path / "b").glob("snagd-*.db"))
     assert len(files) == 14 and files[-1].name == "snagd-2026-12-17.db"
     assert sqlite3.connect(files[-1]).execute("select x from t").fetchone() == (1,)
+
+
+# ---------------- quieter alerts (Dec 2026) ----------------
+
+def _quiet(monkeypatch, sent):
+    monkeypatch.setattr(w, "notify_owner", lambda t, b: sent.append((t, b)))
+    monkeypatch.setattr(w, "restart", lambda s: None)
+    monkeypatch.setattr(w, "http_ok", lambda url, timeout=10: True)
+    monkeypatch.setattr(w, "backup", lambda now: None)
+    monkeypatch.setenv("SUMMARY_HOUR", "")
+
+
+def _feed(monkeypatch, oks, fails):
+    monkeypatch.setattr(w, "parse_poller_log", lambda text, now, window=w.SITE_WINDOW: {
+        "last_cycle": 60, "oks": {"depop": oks}, "fails": {"depop": fails}})
+
+
+def test_site_alert_needs_two_checks_in_a_row(monkeypatch):
+    sent = []; _quiet(monkeypatch, sent)
+    state = {"open": {}, "last_backup": ""}
+    _feed(monkeypatch, 0, 6)
+    w.check_once(state, NOW)
+    assert sent == [] and "site:depop" in state["pending"]          # first sighting: silent
+    _feed(monkeypatch, 3, 0)
+    w.check_once(state, NOW)
+    assert sent == [] and state["pending"] == {}                     # blip cleared: still silent
+    _feed(monkeypatch, 0, 6)
+    w.check_once(state, NOW); w.check_once(state, NOW)
+    assert [t for t, _ in sent] == ["⚠️ Snagd problem"]
+
+
+def test_no_searches_is_not_recovery(monkeypatch):
+    sent = []; _quiet(monkeypatch, sent)
+    state = {"open": {"site:depop": "x"}, "pending": {}, "last_backup": ""}
+    _feed(monkeypatch, 0, 0)                                         # Depop throttled/skipped
+    w.check_once(state, NOW)
+    assert sent == [] and "site:depop" in state["open"]
+    _feed(monkeypatch, 1, 0)
+    w.check_once(state, NOW)
+    assert sent == [] and "site:depop" in state["open"]              # one success isn't enough
+    _feed(monkeypatch, 2, 0)
+    w.check_once(state, NOW)
+    assert [t for t, _ in sent] == ["✅ Snagd recovered"] and state["open"] == {}
+
+
+def test_few_failures_dont_count_as_blocked():
+    t = log("03/12 13:50:00 INFO snagd.engine: sites: depop=0ok/3fail",
+            "03/12 13:55:00 INFO root: Cycle done")
+    assert w.problems_from(w.parse_poller_log(t, NOW), True, True) == {}
+
+
+def test_daily_summary_once(monkeypatch):
+    sent = []; _quiet(monkeypatch, sent)
+    monkeypatch.setenv("SUMMARY_HOUR", "20")
+    monkeypatch.setattr(w, "daily_summary", lambda now, state: "Last 24h: fine.")
+    _feed(monkeypatch, 5, 0)
+    state = {"open": {}, "last_backup": ""}
+    evening = NOW.replace(hour=20)
+    w.check_once(state, evening); w.check_once(state, evening)
+    assert [t for t, _ in sent] == ["📊 Snagd today"]
+
+
+def test_summary_text():
+    day = {"oks": {"ebay": 400, "vinted": 380, "depop": 90}, "fails": {"depop": 4}}
+    s = w.summary_text(day, {"used_gb": 3.2, "budget_gb": 15}, {"site:depop": "x"})
+    assert "Depop 90 ok / 4 fail" in s and "3.2 of 15 GB" in s and "Still open: depop" in s

@@ -7,7 +7,10 @@ Every few minutes it checks:
   * tunnel   - https://app.snagd.uk answers; if not, restarts start_tunnel.cmd
   * sites    - Vinted / eBay / Depop failing on every search in the last 30 min (blocked?)
 and pushes a short warning to the owner's phone (OWNER_EMAIL in .env), once per problem,
-plus an "all clear" when it recovers. Once a night it backs up snagd.db.
+plus an "all clear" when it recovers. Site warnings are debounced: a site must look blocked
+on two checks in a row before you hear about it, and only counts as recovered once it has
+real successful searches again (a quiet window with no searches proves nothing). One short
+daily summary goes out at SUMMARY_HOUR. Once a night it backs up snagd.db.
 
     python -m snagd.watchdog          run forever (start_all.cmd does this)
     python -m snagd.watchdog once     one check, print the result
@@ -32,6 +35,8 @@ CHECK_EVERY = 300                 # seconds
 POLLER_STALE = 20 * 60            # no finished cycle for this long = problem
 SITE_WINDOW = 30 * 60             # look at the last 30 min of poller log for site failures
 BACKUP_HOUR = 3                   # nightly backup at 03:xx
+SITE_MIN_FAILS = 5                # failed searches (with no successes) in the window = blocked
+SITE_RECOVER_OKS = 2              # successful searches needed before "recovered"
 KEEP_BACKUPS = 14
 STATE = ROOT / "watchdog_state.json"
 SOURCES = ("vinted", "ebay", "depop")
@@ -45,8 +50,8 @@ def _env(k, d=""):
 
 # ---------------- checks (pure where possible, so they're testable) ----------------
 
-def parse_poller_log(text: str, now: datetime) -> dict:
-    """-> {'last_cycle': seconds_ago|None, 'fails': {src: n}, 'oks': {src: n}} over SITE_WINDOW."""
+def parse_poller_log(text: str, now: datetime, window: int = SITE_WINDOW) -> dict:
+    """-> {'last_cycle': seconds_ago|None, 'fails': {src: n}, 'oks': {src: n}} over `window` seconds."""
     last_cycle, fails, oks = None, {s: 0 for s in SOURCES}, {s: 0 for s in SOURCES}
     for line in text.splitlines():
         m = _TS.match(line)
@@ -62,7 +67,7 @@ def parse_poller_log(text: str, now: datetime) -> dict:
         age = (now - ts).total_seconds()
         if "Cycle done" in line:
             last_cycle = age if last_cycle is None else min(last_cycle, age)
-        if age > SITE_WINDOW:
+        if age > window:
             continue
         if "sites:" in line:                       # engine's per-cycle summary, e.g. vinted=4ok/0fail
             for src, ok, bad in re.findall(r"(\w+)=(\d+)ok/(\d+)fail", line):
@@ -82,7 +87,7 @@ def problems_from(poller: dict, web_ok: bool, tunnel_ok: bool) -> dict:
     if not tunnel_ok:
         p["tunnel"] = "app.snagd.uk isn't reachable from outside. Restarting the tunnel."
     for src, n in poller["fails"].items():
-        if n >= 3 and poller["oks"].get(src, 0) == 0:
+        if n >= SITE_MIN_FAILS and poller["oks"].get(src, 0) == 0:
             p[f"site:{src}"] = f"{src.title()} has failed {n} searches in 30 min. Possibly blocked or changed."
     return p
 
@@ -149,6 +154,32 @@ def backup(now: datetime) -> Path | None:
     return dest
 
 
+def summary_text(day: dict, budget: dict | None, open_problems: dict) -> str:
+    """One line per site over the last 24h, plus proxy data and anything still broken."""
+    names = {"ebay": "eBay", "vinted": "Vinted", "depop": "Depop"}
+    parts = [f"{names[s]} {day['oks'].get(s, 0)} ok / {day['fails'].get(s, 0)} fail" for s in SOURCES]
+    out = "Last 24h: " + " · ".join(parts) + "."
+    if budget and budget.get("budget_gb"):
+        out += f" Proxy {budget['used_gb']} of {budget['budget_gb']:.0f} GB used this month."
+    if open_problems:
+        out += " Still open: " + ", ".join(k.replace("site:", "") for k in open_problems) + "."
+    return out
+
+
+def daily_summary(now: datetime, state: dict) -> str:
+    logf = ROOT / "poller_log.txt"
+    text = logf.read_text(encoding="utf-8", errors="replace")[-4_000_000:] if logf.exists() else ""
+    day = parse_poller_log(text, now, window=24 * 3600)
+    budget = None
+    try:
+        from . import proxy_budget
+        if proxy_budget.enabled():
+            budget = proxy_budget.status(sqlite3.connect(ROOT / "snagd.db"))
+    except Exception:
+        log.exception("summary: budget read failed")
+    return summary_text(day, budget, state.get("open", {}))
+
+
 # ---------------- loop ----------------
 
 def load_state() -> dict:
@@ -176,13 +207,27 @@ def check_once(state: dict, now: datetime | None = None, act: bool = True) -> di
             restart("start_web.cmd")
         elif "tunnel" in probs:
             restart("start_tunnel.cmd")
+        pending = state.setdefault("pending", {})
         for key, msg in probs.items():                      # new problem -> one alert
-            if key not in state["open"]:
-                notify_owner("⚠️ Snagd problem", msg)
-                state["open"][key] = now.isoformat(timespec="minutes")
+            if key in state["open"]:
+                continue
+            if key.startswith("site:") and key not in pending:
+                pending[key] = now.isoformat(timespec="minutes")   # first sighting: wait one more check
+                continue
+            notify_owner("⚠️ Snagd problem", msg)
+            state["open"][key] = now.isoformat(timespec="minutes")
+            pending.pop(key, None)
+        for key in [k for k in pending if k not in probs]:  # blip cleared before we said anything
+            pending.pop(key)
         for key in [k for k in state["open"] if k not in probs]:   # recovered -> all clear
+            if key.startswith("site:") and poller["oks"].get(key[5:], 0) < SITE_RECOVER_OKS:
+                continue                                    # no searches (throttled/skipped) isn't recovery
             notify_owner("✅ Snagd recovered", f"{key.replace('site:', '').title()} is working again.")
             state["open"].pop(key)
+        summary_hour = int(_env("SUMMARY_HOUR", "20") or -1)
+        if now.hour == summary_hour and state.get("last_summary") != now.strftime("%Y-%m-%d"):
+            notify_owner("📊 Snagd today", daily_summary(now, state))
+            state["last_summary"] = now.strftime("%Y-%m-%d")
         try:                                                 # hunt auto-stops (reminders, idle pause)
             from . import lifecycle
             r = lifecycle.run(str(ROOT / "snagd.db"))

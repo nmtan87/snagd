@@ -9,6 +9,10 @@ tally to snagd.db once per cycle and asks level() how hard to throttle:
   3  budget used up                 -> no Vinted/Depop until next month (eBay carries on)
 
 On whenever SCRAPE_PROXY is set; PROXY_BUDGET_GB defaults to 15 (0 = no budget).
+
+settle() adds hysteresis: once throttled, the level only steps back down when the projection
+is comfortably (10%) under the line that triggered it, so slowing Depop down doesn't
+immediately "fix" the projection and speed it back up again.
 """
 from __future__ import annotations
 
@@ -72,6 +76,16 @@ def status(conn, now: datetime | None = None) -> dict:
             level = 1
     return {"used_gb": round(used, 2), "budget_gb": budget,
             "projected_gb": round(projected, 1) if projected else None, "level": level}
+
+
+def settle(st: dict, prev: int) -> int:
+    """Effective level given the raw status and the level we were running at."""
+    raw = st["level"]
+    if raw >= prev or prev == 3:          # going up, or a new month reset the tally
+        return raw
+    b, p = st["budget_gb"], st.get("projected_gb") or 0
+    line = {1: 0.8 * b, 2: b}[prev]
+    return raw if p < 0.9 * line else prev
 
 
 MESSAGES = {
