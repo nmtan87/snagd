@@ -401,3 +401,45 @@ def test_lifecycle_reminds_once_and_pauses_idle():
     assert h["id"] not in [x.id for x in HuntDB(DB).all_active_hunts()]
     c.get("/api/me")                                                        # coming back clears the idle flag
     assert wa.connect(DB).execute("SELECT idle_paused_at FROM web_accounts WHERE id=?", (acct,)).fetchone()[0] is None
+
+
+def test_click_tracking_and_tracker(monkeypatch):
+    from snagd.webapi import conn
+    web = client("clicker@x.com")
+    c = conn()
+    acct = c.execute("SELECT id FROM web_accounts WHERE email='clicker@x.com'").fetchone()[0]
+    web.post("/api/hunts", json=RETRO)
+    cur = c.execute("""INSERT INTO web_alerts (account_id, hunt_id, hunt_name, uid, source, title, price, currency,
+                       url, ts, initial) VALUES (?,?,?,?,?,?,?,?,?,?,0)""",
+                    (acct, None, "Retro-X", "vinted:99", "vinted", "Retro-X navy M", 70.0, "GBP", "https://v/99", time.time()))
+    alert_id = cur.lastrowid
+    assert web.get("/api/alerts").json()[0]["id"] == alert_id
+    r = web.get(f"/go/{alert_id}", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "https://v/99"
+    web.get(f"/go/{alert_id}", follow_redirects=False)
+    row = c.execute("SELECT clicks, first_click FROM web_alerts WHERE id=?", (alert_id,)).fetchone()
+    assert row[0] == 2 and row[1]
+    assert web.get("/go/999999", follow_redirects=False).headers["location"] == "/#/alerts"   # unknown: home, not anywhere
+
+    monkeypatch.setenv("STATUS_KEY", "k" * 32)
+    assert web.get("/api/tracker?key=wrong").status_code == 404
+    page = web.get("/api/tracker?key=" + "k" * 32)
+    assert page.status_code == 200 and "clicker@x.com" in page.text and "Retro-X" in page.text
+    from snagd.webapi import tracker_data
+    me = [a for a in tracker_data(c)["accounts"] if a["email"] == "clicker@x.com"][0]
+    assert me["alerts"] == 1 and me["opened"] == 1 and me["hunts"][0]["name"] == "Retro-X"
+
+
+def test_push_link_goes_via_click_counter(monkeypatch):
+    from snagd import webpush
+    from snagd.models import Hunt, Listing
+    sent = []
+    monkeypatch.setattr(webpush, "send_push", lambda db, acct, payload: sent.append(payload) or 1)
+    web = client("pushlink@x.com")
+    from snagd.webapi import conn
+    acct = conn().execute("SELECT id FROM web_accounts WHERE email='pushlink@x.com'").fetchone()[0]
+    n = webpush.RoutingNotifier(None, DB)
+    monkeypatch.setattr(n, "is_primed", lambda hid, src: True)
+    h = Hunt(name="Retro-X", query="patagonia retro x"); h.id = 4242
+    n.deliver(Listing("vinted", "77", "Retro-X", "https://v/77", 50.0, "GBP", "M", "Patagonia"), h, "x", wa.chat_id_for(acct))
+    assert sent and sent[0]["url"].startswith("/go/")

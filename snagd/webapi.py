@@ -21,7 +21,7 @@ from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -604,6 +604,97 @@ def status(key: str = ""):
                    "signups_7d": q("SELECT COUNT(*) FROM web_accounts WHERE created_at>?", now - 7 * 86400)},
         "poller_log_tail": tail,
     }
+
+
+# ---------------- click tracking + owner tracker ----------------
+
+@app.get("/go/{aid}")
+def go(aid: int):
+    """Alert links (push + feed) come through here: count the tap, then on to the listing.
+    Redirects only to the URL stored for that alert, so it can't be used as an open redirect."""
+    c = conn()
+    r = c.execute("SELECT url FROM web_alerts WHERE id=?", (aid,)).fetchone()
+    if not r or not str(r["url"]).startswith(("https://", "http://")):
+        return RedirectResponse("/#/alerts", status_code=302)
+    c.execute("UPDATE web_alerts SET clicks=clicks+1, first_click=COALESCE(first_click, ?) WHERE id=?",
+              (time.time(), aid))
+    return RedirectResponse(r["url"], status_code=302)
+
+
+def tracker_data(c) -> dict:
+    """Everything the owner tracker shows: one entry per account, newest first."""
+    owner = env("OWNER_EMAIL").lower()
+    accts = []
+    for a in c.execute("SELECT * FROM web_accounts ORDER BY created_at DESC").fetchall():
+        a = dict(a)
+        hunts = []
+        for h in c.execute("SELECT config, active, created_at FROM hunts WHERE chat_id=? ORDER BY created_at",
+                           (wa.chat_id_for(a["id"]),)).fetchall():
+            d = json.loads(h["config"])
+            hunts.append({"name": d.get("name", ""), "query": d.get("query", ""), "sizes": d.get("sizes", []),
+                          "colors": d.get("colors", []), "max_price": d.get("max_price"),
+                          "sites": d.get("sources", []), "active": bool(h["active"])})
+        st = c.execute("""SELECT COUNT(*) n, SUM(clicks>0) opened, MAX(ts) last FROM web_alerts
+                          WHERE account_id=? AND initial=0""", (a["id"],)).fetchone()
+        accts.append({
+            "email": a["email"], "owner": a["email"].lower() == owner, "country": a.get("country") or "GB",
+            "plan": a["plan"], "signed_up": a["created_at"], "last_seen": a.get("last_seen"),
+            "alerts_on": bool(c.execute("SELECT 1 FROM web_push_subs WHERE account_id=?", (a["id"],)).fetchone()),
+            "hunts": hunts, "alerts": st["n"] or 0, "opened": st["opened"] or 0, "last_alert": st["last"]})
+    recent = [dict(r) for r in c.execute(
+        """SELECT w.ts, a.email, w.hunt_name, w.source, w.title, w.price, w.currency, w.url, w.clicks
+           FROM web_alerts w JOIN web_accounts a ON a.id=w.account_id
+           WHERE w.initial=0 ORDER BY w.ts DESC LIMIT 40""").fetchall()]
+    return {"accounts": accts, "recent": recent}
+
+
+@app.get("/api/tracker")
+def tracker(key: str = ""):
+    """Owner-only page: who signed up, what they're hunting, which alerts they opened.
+    Guarded by STATUS_KEY like /api/status."""
+    want = env("STATUS_KEY")
+    if not want or not hmac.compare_digest(key, want):
+        raise HTTPException(404, "Not found.")
+    import html
+    from datetime import datetime
+    d = tracker_data(conn())
+    e = lambda x: html.escape(str(x if x is not None else ""))
+    when = lambda t: datetime.fromtimestamp(t).strftime("%d %b %H:%M") if t else "—"
+    users = [a for a in d["accounts"] if not a["owner"]]
+    tot_alerts = sum(a["alerts"] for a in users); tot_open = sum(a["opened"] for a in users)
+    rows = []
+    for a in d["accounts"]:
+        hunts = "".join(
+            f"<li>{'' if h['active'] else '<s>'}<b>{e(h['name'])}</b> <span class=m>"
+            f"{e(', '.join(h['sizes']) or 'any size')} · {e(', '.join(h['colors']) or 'any colour')} · "
+            f"max {e(h['max_price']) if h['max_price'] else '—'} · {e('/'.join(h['sites']))}</span>"
+            f"{'' if h['active'] else '</s> (paused)'}</li>" for h in a["hunts"]) or "<li class=m>No hunts yet</li>"
+        rate = f"{round(100 * a['opened'] / a['alerts'])}%" if a["alerts"] else "—"
+        rows.append(f"""<div class=card><div class=top><b>{e(a['email'])}</b>{' <span class=tag>you</span>' if a['owner'] else ''}
+          <span class=m>{e(a['country'])} · {e(a['plan'])}</span></div>
+          <div class=m>Signed up {when(a['signed_up'])} · last seen {when(a['last_seen'])} ·
+          alerts {'<b class=ok>on</b>' if a['alerts_on'] else '<b class=bad>off</b>'}</div>
+          <ul>{hunts}</ul>
+          <div>Alerts sent <b>{a['alerts']}</b> · opened <b>{a['opened']}</b> ({rate}) · last alert {when(a['last_alert'])}</div></div>""")
+    rec = "".join(
+        f"<tr><td>{when(r['ts'])}</td><td>{e(r['email'].split('@')[0])}</td><td>{e(r['hunt_name'])}</td>"
+        f"<td>{e(r['source'])}</td><td><a href='{e(r['url'])}' target=_blank rel=noopener>{e(r['title'][:60])}</a></td>"
+        f"<td>{e(r['price'])}</td><td>{'✅' if r['clicks'] else ''}</td></tr>" for r in d["recent"])
+    page = f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=robots content=noindex><title>Snagd tracker</title><style>
+body{{font:14px system-ui,sans-serif;background:#fbfaf7;color:#1a1a1a;margin:0;padding:16px;max-width:900px}}
+h1{{color:#1f2d4a;margin:0 0 4px}}.m{{color:#5b5e63;font-size:13px}}.card{{background:#fff;border:1px solid #e6e3dc;
+border-radius:12px;padding:12px;margin:10px 0}}.top{{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}}
+ul{{margin:6px 0;padding-left:18px}}.tag{{background:#f4f1ea;border-radius:6px;padding:1px 6px;font-size:12px}}
+.ok{{color:#1a7f37}}.bad{{color:#b42318}}table{{border-collapse:collapse;width:100%;font-size:13px}}
+td{{border-top:1px solid #e6e3dc;padding:6px 4px;vertical-align:top}}.kpi{{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}}
+.kpi div{{background:#fff;border:1px solid #e6e3dc;border-radius:10px;padding:8px 12px}}.kpi b{{font-size:20px;display:block}}</style>
+<h1>Snagd tracker</h1><div class=m>{datetime.now():%d %b %Y %H:%M} · excludes your own account in the totals</div>
+<div class=kpi><div><b>{len(users)}</b>sign-ups</div><div><b>{sum(a['alerts_on'] for a in users)}</b>alerts on</div>
+<div><b>{sum(len(a['hunts']) for a in users)}</b>hunts</div><div><b>{tot_alerts}</b>alerts sent</div>
+<div><b>{tot_open}</b>opened{f' ({round(100 * tot_open / tot_alerts)}%)' if tot_alerts else ''}</div></div>
+{''.join(rows)}<h2>Latest alerts</h2><table>{rec or '<tr><td class=m>None yet</td></tr>'}</table>"""
+    return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
 
 # ---------------- front end ----------------

@@ -1,5 +1,5 @@
 /* Snagd service worker: push alerts + offline app shell. */
-const SHELL = "snagd-shell-v3";  // bump on every release so phones drop the old copy
+const SHELL = "snagd-shell-v4";  // bump on every release so phones drop the old copy
 const FILES = ["/", "/app.js", "/styles.css", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", e => {
@@ -15,7 +15,7 @@ self.addEventListener("activate", e => {
 // App shell: network first (always fresh), cache as fallback. API calls are never cached.
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
+  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/go/")) return;
   e.respondWith(
     fetch(e.request).then(res => {
       const copy = res.clone();

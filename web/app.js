@@ -279,7 +279,7 @@ async function renderAlerts() {
     <h1>Alerts</h1>
     <p class="lede">Everything Snagd has found for you, newest first.</p>
     <div class="stack">${alerts.map(a => `
-      <a class="card alert" href="${esc(a.url)}" target="_blank" rel="noopener">
+      <a class="card alert" href="/go/${a.id}" target="_blank" rel="noopener">
         ${a.image ? `<img src="${esc(a.image)}" alt="" loading="lazy">` : `<div class="ph"></div>`}
         <div style="min-width:0;flex:1">
           <div class="t">${esc(a.title)}</div>

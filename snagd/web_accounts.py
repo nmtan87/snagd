@@ -114,6 +114,10 @@ def connect(path: str) -> sqlite3.Connection:
             # hunts that already alerted before this change count as primed
             c.execute("INSERT OR IGNORE INTO web_hunt_primed SELECT DISTINCT hunt_id, MIN(ts) FROM web_alerts "
                       "WHERE hunt_id IS NOT NULL GROUP BY hunt_id")
+        alcols = [r[1] for r in c.execute("PRAGMA table_info(web_alerts)")]
+        if "clicks" not in alcols:                  # Dec 2026: count taps on alerts (owner tracker)
+            c.execute("ALTER TABLE web_alerts ADD COLUMN clicks INTEGER NOT NULL DEFAULT 0")
+            c.execute("ALTER TABLE web_alerts ADD COLUMN first_click REAL")
         if not c.execute("SELECT 1 FROM web_source_primed LIMIT 1").fetchone():
             # one-off: sites that have already produced alerts for a hunt count as primed
             c.execute("INSERT OR IGNORE INTO web_source_primed SELECT DISTINCT hunt_id, source, MIN(ts) "

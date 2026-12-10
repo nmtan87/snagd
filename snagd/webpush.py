@@ -94,6 +94,6 @@ class RoutingNotifier:
         body = f"{listing.title}\n{' · '.join(bits)}"
         if comp:
             body += "\n" + re.sub(r"^📊\s*", "", comp)
-        send_push(self.db_path, acct, {"title": f"🎯 {hunt.name}", "body": body, "url": listing.url,
+        send_push(self.db_path, acct, {"title": f"🎯 {hunt.name}", "body": body, "url": f"/go/{cur.lastrowid}",
                                        "image": listing.image or "", "tag": listing.uid})
         return True
