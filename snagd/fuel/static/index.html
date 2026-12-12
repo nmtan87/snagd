@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PumpRadar · cheapest fuel near you</title>
+<title>FillScout · cheapest fuel near you</title>
 <meta name="description" content="Live UK fuel prices. The cheapest fill-up near you or on your route, with the cost of the detour counted in.">
 <meta name="theme-color" content="#0f4c5c">
 <link rel="manifest" href="/fuel/manifest.webmanifest">
 <link rel="icon" href="/fuel/icon-192.png">
 <link rel="apple-touch-icon" href="/fuel/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="PumpRadar">
+<meta name="apple-mobile-web-app-title" content="FillScout">
 <style>
 :root{--ink:#14232b;--muted:#5d6b72;--line:#e3e6e4;--paper:#f6f7f4;--card:#fff;--brand:#0f4c5c;--brand2:#0b3946;
 --good:#177245;--goodbg:#e6f4ec;--bad:#a8321e;--badbg:#fbeae6;--amber:#f2a541}
@@ -71,7 +71,7 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
 </style>
 </head>
 <body>
-<header><div class="row"><img class="logo" src="icon-192.png" alt=""><div><h1>PumpRadar</h1><small id="fresh">Live UK fuel prices</small></div></div></header>
+<header><div class="row"><img class="logo" src="icon-192.png" alt=""><div><h1>FillScout</h1><small id="fresh">Live UK fuel prices</small></div></div></header>
 
 <main>
   <div id="notlive" class="note hide">Live prices are being switched on. Check back shortly.</div>
@@ -122,7 +122,7 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
     <div class="card">
       <b>Price alerts</b>
       <p class="small muted" style="margin:6px 0 0">Tap 🔔 on any station and we'll tell you the moment it cuts or raises its price.</p>
-      <p id="ios-note" class="small hide" style="margin:8px 0 0">On iPhone: tap Share, then <b>Add to Home Screen</b>, and open PumpRadar from there to get alerts.</p>
+      <p id="ios-note" class="small hide" style="margin:8px 0 0">On iPhone: tap Share, then <b>Add to Home Screen</b>, and open FillScout from there to get alerts.</p>
     </div>
     <div id="watch-out"></div>
   </section>
@@ -324,7 +324,7 @@ async function nativeSub(ask){
 async function pushSub(ask){
   if (NATIVE) return nativeSub(ask);
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    if (ask) toast(isIOS ? "On iPhone, add PumpRadar to your Home Screen first (Share → Add to Home Screen)." : "This browser can't do alerts."); return null; }
+    if (ask) toast(isIOS ? "On iPhone, add FillScout to your Home Screen first (Share → Add to Home Screen)." : "This browser can't do alerts."); return null; }
   const reg = await navigator.serviceWorker.register(BASE+"/sw.js", {scope:BASE+"/"});
   let sub = await reg.pushManager.getSubscription();
   if (!sub && ask) {
@@ -379,7 +379,7 @@ function showCar(){
   $("#reg").value = store.get("reg", "");
   const name = [c.year, c.make, c.model].filter(Boolean).join(" ");
   let fuelNote = "";
-  if (c.kind === "electric") fuelNote = `<div class="note" style="margin-top:12px">This looks like an electric car. PumpRadar covers petrol and diesel for now.</div>`;
+  if (c.kind === "electric") fuelNote = `<div class="note" style="margin-top:12px">This looks like an electric car. FillScout covers petrol and diesel for now.</div>`;
   else if (c.e10_check) fuelNote = `<div class="note" style="margin-top:12px">Built before 2011: check your car can take E10 petrol on GOV.UK. If it can't, switch the fuel to Super petrol (E5).</div>`;
   out.innerHTML = `<div class="card"><b style="font-size:18px">${esc(name || "Your car")}</b>
     <div class="small muted">${esc([c.colour, c.fuel_type, c.engine_cc ? c.engine_cc+"cc" : ""].filter(Boolean).join(" · "))}</div>

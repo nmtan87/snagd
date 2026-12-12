@@ -352,7 +352,7 @@ def mot_reminders(c, today: str | None = None, push=_push) -> int:
         car = r["label"] or "your car"
         payload = {"title": f"MOT due in {days} day{'s' if days != 1 else ''}",
                    "body": f"The MOT on {car} runs out on {dt.date.fromisoformat(r['due']):%-d %B}. Book it in.",
-                   "url": "/fuel/#car", "tag": "pumpradar-mot"}
+                   "url": "/fuel/#car", "tag": "fillscout-mot"}
         code = _call_push(push, r, payload)
         if code in (404, 410):
             c.execute("DELETE FROM mot_reminders WHERE endpoint=?", (r["endpoint"],))

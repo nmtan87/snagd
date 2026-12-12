@@ -1,4 +1,4 @@
-"""Number-plate lookup for PumpRadar: make, fuel, estimated mpg, MOT and tax dates.
+"""Number-plate lookup for FillScout: make, fuel, estimated mpg, MOT and tax dates.
 
 Sources (both free UK government APIs, keys in .env):
   * DVLA Vehicle Enquiry Service (DVLA_API_KEY): make, colour, year, fuel, engine size,

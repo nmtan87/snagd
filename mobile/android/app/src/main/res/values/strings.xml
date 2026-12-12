@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">PumpRadar</string>
-    <string name="title_activity_main">PumpRadar</string>
-    <string name="package_name">uk.pumpradar.app</string>
-    <string name="custom_url_scheme">uk.pumpradar.app</string>
+    <string name="app_name">FillScout</string>
+    <string name="title_activity_main">FillScout</string>
+    <string name="package_name">uk.fillscout.app</string>
+    <string name="custom_url_scheme">uk.fillscout.app</string>
 </resources>

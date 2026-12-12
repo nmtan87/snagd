@@ -1,6 +1,6 @@
 {
-  "appId": "uk.pumpradar.app",
-  "appName": "PumpRadar",
+  "appId": "uk.fillscout.app",
+  "appName": "FillScout",
   "webDir": "www",
   "backgroundColor": "#0f4c5c",
   "server": {
@@ -8,7 +8,7 @@
   },
   "ios": {
     "contentInset": "never",
-    "scheme": "PumpRadar"
+    "scheme": "FillScout"
   },
   "plugins": {
     "SplashScreen": {

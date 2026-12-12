@@ -252,7 +252,7 @@ def weekday(lat: float, lng: float, fuel: str = "E10", radius: float = 5):
     return data.best_weekday(data.conn(), lat, lng, _fuel(fuel), max(1, min(radius, 25))) or {"ready": False}
 
 
-# ---------------- forecourt owners (PumpRadar for forecourts) ----------------
+# ---------------- forecourt owners (FillScout for forecourts) ----------------
 
 from . import forecourt  # noqa: E402
 
@@ -329,7 +329,7 @@ def fc_interest(i: Interest):
               (i.email.strip(), i.name.strip(), i.forecourt.strip(), i.phone.strip(), i.note.strip(), time.time()))
     try:
         from ..watchdog import notify_owner
-        notify_owner("⛽ PumpRadar lead", f"{i.forecourt or 'A forecourt'}: {i.name} {i.email} {i.phone}".strip())
+        notify_owner("⛽ FillScout lead", f"{i.forecourt or 'A forecourt'}: {i.name} {i.email} {i.phone}".strip())
     except Exception:
         pass
     return {"ok": True}

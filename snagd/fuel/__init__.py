@@ -1,1 +1,1 @@
-"""PumpRadar: live UK fuel prices (Fuel Finder open data), served under /fuel."""
+"""FillScout: live UK fuel prices (Fuel Finder open data), served under /fuel."""

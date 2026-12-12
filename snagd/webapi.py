@@ -729,14 +729,14 @@ async def _val(_, exc):
                         status_code=422)
 
 
-# PumpRadar (fuel prices) lives under /fuel; its poller only runs once Fuel Finder keys are in .env
+# FillScout (fuel prices) lives under /fuel; its poller only runs once Fuel Finder keys are in .env
 from .fuel import api as fuel_api, data as fuel_data  # noqa: E402
 app.include_router(fuel_api.router)
 
 
 @app.middleware("http")
 async def _fuel_own_domain(request: Request, call_next):
-    """On the fuel app's own domain (FUEL_HOSTS in .env, e.g. 'cheapfuel.co.uk,www.cheapfuel.co.uk'),
+    """On the fuel app's own domain (FUEL_HOSTS in .env, e.g. 'fillscout.co.uk,www.fillscout.co.uk'),
     serve the fuel app at the root and keep Snagd's pages out of sight."""
     hosts = {h.strip().lower() for h in env("FUEL_HOSTS").split(",") if h.strip()}
     host = (request.headers.get("host") or "").split(":")[0].lower()
@@ -745,7 +745,7 @@ async def _fuel_own_domain(request: Request, call_next):
     return await call_next(request)
 
 
-# The PumpRadar phone apps load their pages locally and call the API from these origins.
+# The FillScout phone apps load their pages locally and call the API from these origins.
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 app.add_middleware(CORSMiddleware, allow_origins=["capacitor://localhost", "https://localhost", "http://localhost"],
                    allow_methods=["GET", "POST"], allow_headers=["Content-Type"], max_age=86400)

@@ -1,4 +1,4 @@
-"""Push to the PumpRadar phone apps through Firebase Cloud Messaging (HTTP v1).
+"""Push to the FillScout phone apps through Firebase Cloud Messaging (HTTP v1).
 
 Phone apps can't use Web Push, so they register an FCM token instead (Firebase forwards to
 Apple's APNs for iPhones). Set FCM_SERVICE_ACCOUNT to the path of the Firebase service
@@ -57,10 +57,10 @@ def send(token: str, payload: dict, http=None) -> int:
         import requests as http
     try:
         msg = {"message": {"token": token,
-                           "notification": {"title": payload.get("title", "PumpRadar"), "body": payload.get("body", "")},
+                           "notification": {"title": payload.get("title", "FillScout"), "body": payload.get("body", "")},
                            "data": {"url": str(payload.get("url", ""))},
-                           "android": {"collapse_key": payload.get("tag", "pumpradar"), "ttl": "21600s"},
-                           "apns": {"headers": {"apns-collapse-id": payload.get("tag", "pumpradar")[:64]}}}}
+                           "android": {"collapse_key": payload.get("tag", "fillscout"), "ttl": "21600s"},
+                           "apns": {"headers": {"apns-collapse-id": payload.get("tag", "fillscout")[:64]}}}}
         r = http.post(f"https://fcm.googleapis.com/v1/projects/{sa['project_id']}/messages:send", json=msg, timeout=10,
                       headers={"Authorization": "Bearer " + _access_token(sa, http)})
         if r.status_code == 200:

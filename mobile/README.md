@@ -1,12 +1,12 @@
-# PumpRadar phone apps
+# FillScout phone apps
 
-The iPhone and Android apps are a Capacitor shell around the PumpRadar web app
+The iPhone and Android apps are a Capacitor shell around the FillScout web app
 (`snagd/fuel/static/index.html`). The screens are bundled inside the app and talk to the live
-server (`https://app.snagd.uk/fuel` until the PumpRadar domain exists, then set `API_BASE`).
+server (`https://fillscout.co.uk/fuel`; override with `API_BASE`).
 Native extras: a proper location prompt, push alerts through Firebase (works on iPhone too),
 and directions that open in Google Maps, Apple Maps or Waze.
 
-App ID (both stores): `uk.pumpradar.app`. Requires Node 22+.
+App ID (both stores): `uk.fillscout.app`. Requires Node 22+.
 
 ## One-off accounts (about £100 the first year)
 
@@ -18,9 +18,9 @@ App ID (both stores): `uk.pumpradar.app`. Requires Node 22+.
 
 ## Push setup (once, about 20 minutes)
 
-1. Firebase console → Add project "PumpRadar" (Analytics off).
-2. Add an **Android app**, package `uk.pumpradar.app` → download `google-services.json`.
-3. Add an **iOS app**, bundle ID `uk.pumpradar.app` → download `GoogleService-Info.plist`.
+1. Firebase console → Add project "FillScout" (Analytics off).
+2. Add an **Android app**, package `uk.fillscout.app` → download `google-services.json`.
+3. Add an **iOS app**, bundle ID `uk.fillscout.app` → download `GoogleService-Info.plist`.
 4. Apple Developer → Keys → new key with **Apple Push Notifications service** → download the .p8.
    Firebase → Project settings → Cloud Messaging → Apple app → upload the .p8 (with Key ID and Team ID).
 5. Firebase → Project settings → Service accounts → **Generate new private key**. Copy the JSON to the
@@ -29,16 +29,16 @@ App ID (both stores): `uk.pumpradar.app`. Requires Node 22+.
 
 ## Android build
 
-GitHub builds it on every push (Actions → Mobile apps → the run → Artifacts → `pumpradar-android`):
+GitHub builds it on every push (Actions → Mobile apps → the run → Artifacts → `fillscout-android`):
 `app-debug.apk` installs straight onto an Android phone for testing; `app-release.aab` goes to Play.
 
 To sign the Play bundle, make an upload key once (any machine with Java):
 
-    keytool -genkeypair -v -keystore pumpradar.jks -alias pumpradar -keyalg RSA -keysize 2048 -validity 10000
+    keytool -genkeypair -v -keystore fillscout.jks -alias fillscout -keyalg RSA -keysize 2048 -validity 10000
 
-Then add repo secrets (Settings → Secrets → Actions): `ANDROID_KEYSTORE_B64` (`base64 -w0 pumpradar.jks`),
+Then add repo secrets (Settings → Secrets → Actions): `ANDROID_KEYSTORE_B64` (`base64 -w0 fillscout.jks`),
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `GOOGLE_SERVICES_JSON` (paste the file).
-Keep `pumpradar.jks` and its passwords somewhere safe: Play App Signing holds the real key, but
+Keep `fillscout.jks` and its passwords somewhere safe: Play App Signing holds the real key, but
 you need this upload key for every update.
 
 Locally instead: Android Studio, `cd mobile && npm ci && npm run android`.

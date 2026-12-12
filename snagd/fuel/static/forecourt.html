@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>PumpRadar for forecourts · know the moment your rivals move</title>
+<title>FillScout for forecourts · know the moment your rivals move</title>
 <meta name="description" content="Your nearest rivals' fuel prices, live, with an alert the moment any of them moves. Built on the UK Government's Fuel Finder data.">
 <meta name="theme-color" content="#0f4c5c">
 <link rel="icon" href="/fuel/icon-192.png">
@@ -55,12 +55,12 @@ footer{font-size:12px;color:var(--muted);padding:6px 14px 30px}
 </style>
 </head>
 <body>
-<header><div class="wrap row"><div class="logo">P</div><div><h1>PumpRadar <span style="opacity:.75;font-weight:500">for forecourts</span></h1><small>Know the moment your rivals move</small></div></div></header>
+<header><div class="wrap row"><div class="logo">P</div><div><h1>FillScout <span style="opacity:.75;font-weight:500">for forecourts</span></h1><small>Know the moment your rivals move</small></div></div></header>
 
 <main class="wrap">
   <div class="hero" id="hero">
     <h2>Your rivals' prices, live.<br>An alert the moment any of them moves.</h2>
-    <p>Every UK forecourt must now publish price changes within 30 minutes. PumpRadar watches the ones around you, so you don't have to drive past them.</p>
+    <p>Every UK forecourt must now publish price changes within 30 minutes. FillScout watches the ones around you, so you don't have to drive past them.</p>
   </div>
 
   <div id="demo" class="demo hide">You're looking at <b>sample data</b> for a made-up market in South London. Live prices for every UK forecourt are being switched on.</div>
@@ -104,7 +104,7 @@ footer{font-size:12px;color:var(--muted);padding:6px 14px 30px}
 
     <div class="card" id="demand-card">
       <b>Driver interest, last 7 days</b>
-      <div class="small muted" style="margin:2px 0 8px">How many PumpRadar drivers saw each forecourt's price and tapped for directions.</div>
+      <div class="small muted" style="margin:2px 0 8px">How many FillScout drivers saw each forecourt's price and tapped for directions.</div>
       <div style="overflow-x:auto"><table id="demand"></table></div>
       <div class="small muted" id="demand-note" style="margin-top:6px"></div>
     </div>
@@ -130,12 +130,12 @@ footer{font-size:12px;color:var(--muted);padding:6px 14px 30px}
       <label for="i-email">Email</label><input id="i-email" type="email" autocomplete="email">
       <label for="i-phone">Phone (optional)</label><input id="i-phone" type="tel" autocomplete="tel">
       <button class="btn amber block" id="i-go" style="margin-top:12px">Start my free month</button>
-      <div class="small muted" style="margin-top:8px">We'll set you up personally and confirm your rival list. We only use your details to contact you about PumpRadar.</div>
+      <div class="small muted" style="margin-top:8px">We'll set you up personally and confirm your rival list. We only use your details to contact you about FillScout.</div>
     </div>
   </section>
 </main>
 
-<footer class="wrap">Prices from the UK Government Fuel Finder scheme (Open Government Licence). PumpRadar is independent and not affiliated with the government or any fuel retailer. Contact: hello@snagd.uk</footer>
+<footer class="wrap">Prices from the UK Government Fuel Finder scheme (Open Government Licence). FillScout is independent and not affiliated with the government or any fuel retailer. Contact: hello@snagd.uk</footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -200,7 +200,7 @@ async function load(){
 function demandTable(r){
   const d = r.demand || {}, rows = [r.me, ...r.rivals].map(x => ({...x, ...(d[x.id] || {seen:0, directions:0})}));
   const total = rows.reduce((a, x) => a + x.directions, 0);
-  if (!rows.some(x => x.seen)) { $("#demand").innerHTML = ""; $("#demand-note").textContent = "Driver numbers build up as people use the free PumpRadar app."; return; }
+  if (!rows.some(x => x.seen)) { $("#demand").innerHTML = ""; $("#demand-note").textContent = "Driver numbers build up as people use the free FillScout app."; return; }
   rows.sort((a, b) => b.directions - a.directions);
   $("#demand").innerHTML = `<tr><th>Forecourt</th><th class="n">Saw price</th><th class="n">Directions</th><th class="n">Share</th></tr>` +
     rows.map(x => `<tr class="${x.id===r.me.id?"me":""}"><td>${esc(x.name)}${x.id===r.me.id?'<span class="tag">You</span>':""}</td>

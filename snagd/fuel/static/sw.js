@@ -1,9 +1,9 @@
-/* PumpRadar service worker: price alerts only (no offline cache, prices must be live). */
+/* FillScout service worker: price alerts only (no offline cache, prices must be live). */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", e => {
-  let d = {}; try { d = e.data.json(); } catch { d = {title: "PumpRadar", body: e.data ? e.data.text() : ""}; }
-  e.waitUntil(self.registration.showNotification(d.title || "PumpRadar", {
+  let d = {}; try { d = e.data.json(); } catch { d = {title: "FillScout", body: e.data ? e.data.text() : ""}; }
+  e.waitUntil(self.registration.showNotification(d.title || "FillScout", {
     body: d.body || "", icon: "/fuel/icon-192.png", badge: "/fuel/icon-192.png",
     tag: d.tag || undefined, renotify: true, data: {url: d.url || "/fuel/"}}));
 });

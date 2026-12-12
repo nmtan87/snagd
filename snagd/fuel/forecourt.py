@@ -1,4 +1,4 @@
-"""PumpRadar for forecourts: a station owner's view of the rivals around them.
+"""FillScout for forecourts: a station owner's view of the rivals around them.
 
   find(q)                 forecourts matching a name, brand or postcode
   rivals(id, radius, n)   my prices vs the nearest rivals, per fuel: rank, gap to the
@@ -106,7 +106,7 @@ def demo_conn():
     """A fixed, made-up market so the page can be demonstrated without live data."""
     global _demo_path
     if _demo_path is None:
-        _demo_path = str(Path(tempfile.gettempdir()) / f"pumpradar_demo_{os.getpid()}.db")
+        _demo_path = str(Path(tempfile.gettempdir()) / f"fillscout_demo_{os.getpid()}.db")
         Path(_demo_path).unlink(missing_ok=True)
         c = data.conn(_demo_path)
         rnd = random.Random(7)

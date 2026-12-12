@@ -1,8 +1,8 @@
 {
-  "name": "pumpradar-app",
+  "name": "fillscout-app",
   "version": "1.0.0",
   "private": true,
-  "description": "PumpRadar iPhone and Android apps (Capacitor shell around the PumpRadar web app)",
+  "description": "FillScout iPhone and Android apps (Capacitor shell around the FillScout web app)",
   "scripts": {
     "build": "node scripts/build-www.mjs",
     "sync": "npm run build && npx cap sync",

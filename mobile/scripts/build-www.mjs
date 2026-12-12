@@ -1,9 +1,9 @@
-// Copies the PumpRadar web app into www/ for the phone apps and points it at the live server.
-// API_BASE overrides the server, e.g. API_BASE=https://pumpradar.co.uk npm run build
+// Copies the FillScout web app into www/ for the phone apps and points it at the live server.
+// API_BASE overrides the server, e.g. API_BASE=https://fillscout.co.uk/fuel npm run build
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
 const SRC = new URL("../../snagd/fuel/static/", import.meta.url);
 const OUT = new URL("../www/", import.meta.url);
-const BASE = (process.env.API_BASE || "https://app.snagd.uk/fuel").replace(/\/$/, "");
+const BASE = (process.env.API_BASE || "https://fillscout.co.uk/fuel").replace(/\/$/, "");
 mkdirSync(OUT, { recursive: true });
 let html = readFileSync(new URL("index.html", SRC), "utf8");
 html = html.replace(/<link rel="manifest"[^>]*>\n?/, "")

@@ -1,4 +1,4 @@
-package uk.pumpradar.app;
+package uk.fillscout.app;
 
 import com.getcapacitor.BridgeActivity;
 

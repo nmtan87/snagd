@@ -7,10 +7,10 @@ if (ksFile.exists()) { ksFile.withInputStream { ks.load(it) } }
 def ksPath = System.getenv('PR_KEYSTORE') ?: ks['storeFile']
 
 android {
-    namespace = "uk.pumpradar.app"
+    namespace = "uk.fillscout.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "uk.pumpradar.app"
+        applicationId "uk.fillscout.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((System.getenv('PR_VERSION_CODE') ?: '1') as int)
@@ -27,7 +27,7 @@ android {
             if (ksPath) {
                 storeFile file(ksPath)
                 storePassword System.getenv('PR_KEYSTORE_PASSWORD') ?: ks['storePassword']
-                keyAlias System.getenv('PR_KEY_ALIAS') ?: ks['keyAlias'] ?: 'pumpradar'
+                keyAlias System.getenv('PR_KEY_ALIAS') ?: ks['keyAlias'] ?: 'fillscout'
                 keyPassword System.getenv('PR_KEY_PASSWORD') ?: ks['keyPassword']
             }
         }

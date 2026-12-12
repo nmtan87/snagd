@@ -1,4 +1,4 @@
-"""PumpRadar "My car": plate lookup, mpg estimate, MOT reminders, phone-app push, CORS."""
+"""FillScout "My car": plate lookup, mpg estimate, MOT reminders, phone-app push, CORS."""
 import os, tempfile
 
 os.environ.setdefault("SNAGD_DB", os.path.join(tempfile.mkdtemp(), "snagd.db"))
@@ -121,7 +121,7 @@ def test_fcm_signs_and_sends(monkeypatch, tmp_path):
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                             serialization.NoEncryption()).decode()
     sa = tmp_path / "sa.json"
-    sa.write_text(__import__("json").dumps({"client_email": "x@p.iam", "private_key": pem, "project_id": "pumpradar"}))
+    sa.write_text(__import__("json").dumps({"client_email": "x@p.iam", "private_key": pem, "project_id": "fillscout"}))
     monkeypatch.setenv("FCM_SERVICE_ACCOUNT", str(sa))
     fcm._tok.clear()
 
@@ -141,7 +141,7 @@ def test_fcm_signs_and_sends(monkeypatch, tmp_path):
     h = H()
     assert fcm.send("good", {"title": "Price down", "body": "b", "url": "/fuel/"}, http=h) == 201
     assert fcm.send("dead", {"title": "x"}, http=h) == 404
-    assert h.posts[1][0].endswith("/projects/pumpradar/messages:send")
+    assert h.posts[1][0].endswith("/projects/fillscout/messages:send")
     assert h.posts[1][1]["headers"]["Authorization"] == "Bearer AT"
     assert sum("oauth2" in u for u, _ in h.posts) == 1                 # token cached
 
