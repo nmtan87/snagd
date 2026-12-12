@@ -139,3 +139,16 @@ def test_client_pages_until_404(monkeypatch):
     monkeypatch.setattr(data.time, "sleep", lambda s: None)
     cl = data.Client("id", "secret", session=S())
     assert [r["node_id"] for r in cl.all("pfs")] == ["1", "2"]
+
+
+def test_own_domain(monkeypatch):
+    from fastapi.testclient import TestClient
+    from snagd.webapi import app
+    monkeypatch.setenv("FUEL_HOSTS", "fuel.example, www.fuel.example")
+    t = TestClient(app, base_url="https://fuel.example")
+    home = t.get("/")
+    assert home.status_code == 200 and "Pumpwise" in home.text                 # fuel app at the root
+    assert t.get("/api/status").json()["fuels"]["E10"] == "Petrol"             # /api/* maps to /fuel/api/*
+    assert t.get("/fuel/api/status").status_code == 200                        # absolute /fuel paths still work
+    assert t.get("/privacy.html").status_code == 404                           # Snagd pages hidden there
+    assert "Pumpwise" not in TestClient(app).get("/").text                      # app.snagd.uk unchanged
