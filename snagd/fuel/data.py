@@ -50,6 +50,15 @@ CREATE TABLE IF NOT EXISTS alerts (
     node_id TEXT NOT NULL, fuel TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'any', created REAL,
     UNIQUE (endpoint, node_id, fuel));
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+-- Anonymous driver demand per forecourt per day: how often it was shown, tapped for
+-- directions, or watched. Counts only: no user, device or location is stored.
+CREATE TABLE IF NOT EXISTS signals (
+    day TEXT NOT NULL, node_id TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, node_id, kind));
+-- Driver reports: a price that's wrong at the pump, or a forecourt missing from the data.
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY, node_id TEXT, name TEXT, fuel TEXT, price REAL, kind TEXT NOT NULL,
+    note TEXT, lat REAL, lng REAL, ts REAL NOT NULL, status TEXT NOT NULL DEFAULT 'new');
 CREATE TABLE IF NOT EXISTS fc_interest (
     id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, forecourt TEXT, phone TEXT, note TEXT, ts REAL);
 -- One row per pump, fuel and UK calendar day: the long-run price history (the API only
@@ -511,6 +520,31 @@ def best_weekday(c, lat, lng, fuel="E10", radius_mi=5.0, weeks=8, min_days=21) -
     return {"ready": True, "best": DAYS[best], "worst": DAYS[worst],
             "spread_p": round(avg[worst] - avg[best], 1), "stations": len(ids), "days_recorded": len(days),
             "by_day": {DAYS[i][:3]: round(v, 2) for i, v in sorted(avg.items())}}
+
+
+SIGNALS = ("seen", "directions", "watch")
+
+
+def bump(c, node_ids, kind: str, day: str | None = None) -> None:
+    if kind not in SIGNALS or not node_ids:
+        return
+    day = day or uk_day()
+    c.executemany("""INSERT INTO signals (day,node_id,kind,n) VALUES (?,?,?,1)
+                     ON CONFLICT(day,node_id,kind) DO UPDATE SET n=n+1""", [(day, i, kind) for i in node_ids])
+
+
+def demand(c, node_ids: list, days: int = 7) -> dict:
+    """{node_id: {seen, directions, watch}} summed over the last `days` UK days."""
+    from datetime import date, timedelta
+    if not node_ids:
+        return {}
+    since = (date.fromisoformat(uk_day()) - timedelta(days=days - 1)).isoformat()
+    q = ",".join("?" * len(node_ids))
+    out = {i: {k: 0 for k in SIGNALS} for i in node_ids}
+    for r in c.execute(f"SELECT node_id, kind, SUM(n) FROM signals WHERE day>=? AND node_id IN ({q}) GROUP BY node_id, kind",
+                       (since, *node_ids)).fetchall():
+        out[r[0]][r[1]] = r[2]
+    return out
 
 
 def status(c) -> dict:

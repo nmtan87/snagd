@@ -266,3 +266,27 @@ def test_forecourt_demo_market(monkeypatch):
     r = t.get("/fuel/api/fc/rivals", params={"station": f["stations"][0]["id"], "radius": 2}).json()
     assert r["demo"] and r["summary"]["E10"]["rank"] > 1 and len(r["rivals"]) >= 5
     assert sum(1 for d in r["trend"]["mine"] if d["close"]) == 7
+
+
+def test_signals_and_reports(monkeypatch):
+    from fastapi.testclient import TestClient
+    from snagd.webapi import app
+    from snagd.fuel import api
+    c = fresh()
+    monkeypatch.setattr(data, "conn", lambda path=None: c)
+    api._rate.clear()
+    t = TestClient(app)
+    t.get("/fuel/api/near", params={"lat": ME[0], "lng": ME[1]})
+    t.get("/fuel/api/near", params={"lat": ME[0], "lng": ME[1]})
+    t.post("/fuel/api/tap", json={"station": "cheap"})
+    t.post("/fuel/api/tap", json={"station": "nope"})                       # unknown: ignored
+    d = data.demand(c, ["near", "cheap", "far"])
+    assert d["near"]["seen"] == 2 and d["cheap"]["seen"] == 2 and d["cheap"]["directions"] == 1 and d["far"]["seen"] == 0
+    assert c.execute("SELECT COUNT(*) FROM signals").fetchone()[0] == 3      # counts only, nothing per user
+    assert t.post("/fuel/api/report", json={"kind": "wrong", "station": "near", "price": 149.9}).json() == {"ok": True}
+    assert t.post("/fuel/api/report", json={"kind": "missing", "name": "Texaco Wandsworth Rd", "price": 141.9}).json() == {"ok": True}
+    assert t.post("/fuel/api/report", json={"kind": "missing", "name": "x"}).status_code == 400
+    assert t.post("/fuel/api/report", json={"kind": "wrong", "station": "near", "price": 5}).status_code == 422
+    assert c.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 2
+    r = t.get("/fuel/api/fc/rivals", params={"station": "near", "radius": 5}).json()
+    assert r["demand"]["cheap"]["directions"] == 1

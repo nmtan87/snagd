@@ -15,7 +15,7 @@ import re
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -75,8 +75,11 @@ def status():
 
 @router.get("/api/near")
 def near(lat: float, lng: float, fuel: str = "E10", radius: float = 5, litres: float = 40, mpg: float = 45):
-    return data.nearby(data.conn(), lat, lng, _fuel(fuel), max(0.5, min(radius, 25)),
-                       max(5, min(litres, 150)), max(10, min(mpg, 120)))
+    c = data.conn()
+    res = data.nearby(c, lat, lng, _fuel(fuel), max(0.5, min(radius, 25)),
+                      max(5, min(litres, 150)), max(10, min(mpg, 120)))
+    data.bump(c, [s["id"] for s in res["stations"][:10]], "seen")
+    return res
 
 
 def _route_line(a, b) -> tuple[list, str]:
@@ -101,6 +104,7 @@ def route(from_lat: float, from_lng: float, to_lat: float, to_lng: float, fuel: 
     line, kind = _route_line((from_lat, from_lng), (to_lat, to_lng))
     res = data.on_route(data.conn(), line, _fuel(fuel), max(0.2, min(corridor, 5)),
                         max(5, min(litres, 150)), max(10, min(mpg, 120)))
+    data.bump(data.conn(), [s["id"] for s in res["stations"][:10]], "seen")
     step = max(1, len(line) // 150)
     return {**res, "route": kind, "line": [[round(p[0], 5), round(p[1], 5)] for p in line[::step]]}
 
@@ -171,6 +175,7 @@ def add_alert(a: AlertIn):
                  auth=excluded.auth""",
               (a.subscription.endpoint, a.subscription.keys["p256dh"], a.subscription.keys["auth"],
                a.station, _fuel(a.fuel), a.kind, time.time()))
+    data.bump(c, [a.station], "watch")
     return {"ok": True}
 
 
@@ -262,6 +267,7 @@ def fc_rivals(station: str, radius: float = 2, n: int = 8, fuel: str = "E10", de
     if not r:
         raise HTTPException(404, "Forecourt not found.")
     r["trend"] = forecourt.trend(c, station, [x["id"] for x in r["rivals"]], _fuel(fuel))
+    r["demand"] = data.demand(c, [station] + [x["id"] for x in r["rivals"]])
     r["demo"] = is_demo
     return r
 
@@ -311,4 +317,60 @@ def fc_interest(i: Interest):
         notify_owner("⛽ PumpRadar lead", f"{i.forecourt or 'A forecourt'}: {i.name} {i.email} {i.phone}".strip())
     except Exception:
         pass
+    return {"ok": True}
+
+
+# ---------------- driver signals + reports ----------------
+
+_rate: dict = {}
+
+
+def _limited(request, key: str, per_hour: int) -> bool:
+    ip = (request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "") or "?")
+    k = (key, ip)
+    now = time.time()
+    hits = [t for t in _rate.get(k, []) if t > now - 3600]
+    hits.append(now)
+    _rate[k] = hits[-200:]
+    return len(hits) > per_hour
+
+
+class Tap(BaseModel):
+    station: str = Field(max_length=100)
+    kind: str = "directions"
+
+
+@router.post("/api/tap")
+def tap(t: Tap, request: Request):
+    if t.kind == "directions" and not _limited(request, "tap", 60):
+        c = data.conn()
+        if c.execute("SELECT 1 FROM stations WHERE node_id=?", (t.station,)).fetchone():
+            data.bump(c, [t.station], "directions")
+    return {"ok": True}
+
+
+class Report(BaseModel):
+    kind: str                      # wrong | missing
+    station: str = Field(default="", max_length=100)
+    name: str = Field(default="", max_length=120)
+    fuel: str = "E10"
+    price: float | None = Field(default=None, ge=80, le=300)
+    note: str = Field(default="", max_length=300)
+    lat: float | None = None
+    lng: float | None = None
+
+
+@router.post("/api/report")
+def report(r: Report, request: Request):
+    if r.kind not in ("wrong", "missing"):
+        raise HTTPException(400, "Bad report.")
+    if r.kind == "wrong" and not r.station:
+        raise HTTPException(400, "Which station?")
+    if r.kind == "missing" and len(r.name.strip()) < 3:
+        raise HTTPException(400, "Tell us the station's name and road.")
+    if _limited(request, "report", 10):
+        raise HTTPException(429, "Thanks, that's plenty for now.")
+    data.conn().execute("""INSERT INTO reports (node_id,name,fuel,price,kind,note,lat,lng,ts) VALUES (?,?,?,?,?,?,?,?,?)""",
+                        (r.station or None, r.name.strip(), _fuel(r.fuel), r.price, r.kind, r.note.strip(),
+                         r.lat, r.lng, time.time()))
     return {"ok": True}

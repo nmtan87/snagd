@@ -102,6 +102,13 @@ footer{font-size:12px;color:var(--muted);padding:6px 14px 30px}
       <div style="overflow-x:auto;margin-top:8px"><table id="tbl"></table></div>
     </div>
 
+    <div class="card" id="demand-card">
+      <b>Driver interest, last 7 days</b>
+      <div class="small muted" style="margin:2px 0 8px">How many PumpRadar drivers saw each forecourt's price and tapped for directions.</div>
+      <div style="overflow-x:auto"><table id="demand"></table></div>
+      <div class="small muted" id="demand-note" style="margin-top:6px"></div>
+    </div>
+
     <div class="card chart">
       <b>Last 7 days: you vs your rivals</b>
       <div id="chart"></div>
@@ -117,6 +124,7 @@ footer{font-size:12px;color:var(--muted);padding:6px 14px 30px}
         <li>Phone alert the moment any rival changes price</li>
         <li>Daily summary: where you rank, the gaps, who moved</li>
         <li>Full price history: who leads, who follows, which days they move</li>
+        <li>Driver interest: how many drivers see your price vs your rivals</li>
       </ul>
       <label for="i-name">Your name</label><input id="i-name" autocomplete="name">
       <label for="i-email">Email</label><input id="i-email" type="email" autocomplete="email">
@@ -187,7 +195,21 @@ async function load(){
     <div class="stat"><span>vs local average</span><b class="${s.gap_to_avg>0?"up":"down"}">${signed(s.gap_to_avg)}</b><span>avg ${fmt(s.rival_avg)}p</span></div>`;
   const m = s.last_mover && byId[s.last_mover];
   $("#mover").innerHTML = m ? `⏱️ Last rival to move: <b>${esc(m.name)}</b>, now ${fmt(m.prices[ST.fuel]?.price)}p, ${esc(when(s.last_move_at))}.` : "";
-  table(r); chart(r);
+  table(r); chart(r); demandTable(r);
+}
+function demandTable(r){
+  const d = r.demand || {}, rows = [r.me, ...r.rivals].map(x => ({...x, ...(d[x.id] || {seen:0, directions:0})}));
+  const total = rows.reduce((a, x) => a + x.directions, 0);
+  if (!rows.some(x => x.seen)) { $("#demand").innerHTML = ""; $("#demand-note").textContent = "Driver numbers build up as people use the free PumpRadar app."; return; }
+  rows.sort((a, b) => b.directions - a.directions);
+  $("#demand").innerHTML = `<tr><th>Forecourt</th><th class="n">Saw price</th><th class="n">Directions</th><th class="n">Share</th></tr>` +
+    rows.map(x => `<tr class="${x.id===r.me.id?"me":""}"><td>${esc(x.name)}${x.id===r.me.id?'<span class="tag">You</span>':""}</td>
+      <td class="n">${x.seen.toLocaleString()}</td><td class="n">${x.directions.toLocaleString()}</td>
+      <td class="n">${total ? Math.round(100*x.directions/total) : 0}%</td></tr>`).join("");
+  const me = rows.find(x => x.id === r.me.id), top = rows[0];
+  $("#demand-note").textContent = me && top && top.id !== me.id
+    ? `${top.name} won ${Math.round(100*top.directions/Math.max(total,1))}% of direction taps; you won ${Math.round(100*me.directions/Math.max(total,1))}%.`
+    : "You're winning the most direction taps locally.";
 }
 const ordinal = n => n + (["th","st","nd","rd"][(n%100-20)%10] || ["th","st","nd","rd"][n%100] || "th");
 function table(r){

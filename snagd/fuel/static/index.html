@@ -55,6 +55,7 @@ font-size:14px;z-index:9;max-width:90%}
 .bars div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:11px;color:var(--muted)}
 .bars i{display:block;width:100%;border-radius:6px 6px 2px 2px;background:#cfe0dc}
 .bars .lo i{background:var(--good)}.bars .today b{color:var(--ink)}
+.linkbtn{background:none;border:0;padding:8px 0 0;color:var(--brand2);font:inherit;cursor:pointer;text-decoration:underline}
 .insight{background:#eef6f3;border:1px solid #d2e6df}
 footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:var(--muted)}
 </style>
@@ -86,6 +87,10 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
       <button class="btn ghost block" id="go" style="margin-top:10px">Find fuel</button>
     </div>
     <div id="near-out"></div>
+    <div class="card small" id="missing"><details><summary>A forecourt near you is missing?</summary>
+      <div style="margin-top:8px"><input id="ms-name" placeholder="Name and road, e.g. Texaco Wandsworth Road">
+      <div class="row2" style="margin-top:8px"><input id="ms-price" type="number" step="0.1" inputmode="decimal" placeholder="Price if you know it">
+      <button class="btn small" onclick="reportMissing()" style="flex:0 0 auto">Tell us</button></div></div></details></div>
   </section>
 
   <!-- Route -->
@@ -113,7 +118,7 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
   </section>
 </main>
 
-<footer>Prices from the UK Government Fuel Finder scheme (Open Government Licence). Retailers must report changes within 30 minutes. Always check the price at the pump.</footer>
+<footer>Prices from the UK Government Fuel Finder scheme (Open Government Licence). Retailers must report changes within 30 minutes. Always check the price at the pump. We count anonymous views and taps per station to show forecourts how many drivers see them; we never store who you are or where you are.</footer>
 
 <nav>
   <button data-v="near" class="on"><b>⛽</b>Nearby</button>
@@ -165,12 +170,33 @@ function card(s, opts={}){
       <div class="small muted">${esc(where)}</div>
       <div class="small muted">Fill-up ${gbp(s.fill_cost)}${s.updated?` · price set ${esc(new Date(s.updated).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}`:""}</div>
       ${verdict}</div></div>
-    <div class="acts"><a class="btn small" href="${mapsUrl(s)}" target="_blank" rel="noopener">Directions</a>
+    <div class="acts"><a class="btn small" href="${mapsUrl(s)}" target="_blank" rel="noopener" data-dir="${esc(s.id)}">Directions</a>
       <button class="btn ghost small" data-watch="${esc(s.id)}">${on?"🔔 Watching":"🔔 Alert me"}</button>
       <button class="btn ghost small" data-week="${esc(s.id)}">📈 7 days</button></div>
+    <button class="linkbtn small" data-wrong="${esc(s.id)}">Price wrong at the pump?</button>
+    <div class="hide" id="wr-${esc(s.id)}" style="margin-top:8px"><div class="row2">
+      <input type="number" step="0.1" inputmode="decimal" placeholder="Actual price, e.g. 139.9" id="wrp-${esc(s.id)}">
+      <button class="btn small" data-wrongsend="${esc(s.id)}" style="flex:0 0 auto">Send</button></div></div>
     <div class="weekbox hide" id="wk-${esc(s.id)}"></div></div>`;
 }
 document.addEventListener("click", e => {const b=e.target.closest("[data-watch]"); if(b) toggleWatch(b.dataset.watch, b)});
+// anonymous count of direction taps per station (no user or location is sent)
+document.addEventListener("click", e => { const a = e.target.closest("[data-dir]"); if (!a) return;
+  try { navigator.sendBeacon("/fuel/api/tap", new Blob([JSON.stringify({station:a.dataset.dir, kind:"directions"})], {type:"application/json"})) } catch {} });
+document.addEventListener("click", async e => {
+  const w = e.target.closest("[data-wrong]"); if (w) { document.getElementById("wr-"+w.dataset.wrong)?.classList.toggle("hide"); return; }
+  const sb = e.target.closest("[data-wrongsend]"); if (!sb) return;
+  const id = sb.dataset.wrongsend, v = parseFloat(document.getElementById("wrp-"+id).value);
+  if (!(v >= 80 && v <= 300)) return toast("Enter the price in pence, e.g. 139.9");
+  try { await api("report", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({kind:"wrong", station:id, fuel:prefs().fuel, price:v})});
+    document.getElementById("wr-"+id).innerHTML = `<div class="small muted">Thanks, we'll check it.</div>`; } catch(err) { toast(err.message) }
+});
+async function reportMissing(){
+  const name = $("#ms-name").value.trim(), price = parseFloat($("#ms-price").value);
+  try { await api("report", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({kind:"missing", name,
+      fuel:prefs().fuel, price: price >= 80 ? price : null, lat:ST.here?.lat, lng:ST.here?.lng})});
+    $("#missing").innerHTML = `<div class="small muted">Thanks! We'll look into it.</div>`; } catch(err) { toast(err.message) }
+}
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-week]"); if (!b) return;
   const box = document.getElementById("wk-" + b.dataset.week); if (!box) return;

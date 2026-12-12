@@ -134,6 +134,10 @@ def demo_conn():
                 v = round(base + drift + (1.0 if d.weekday() == 4 else 0) + rnd.choice((0, 0, 0.5, -0.5)), 1)
                 if k == 13:
                     v = base
+                cheap = 140 - base                              # cheaper sites draw more drivers
+                for kind, mult in (("seen", 30), ("directions", 2.2), ("watch", 0.25)):
+                    n = max(0, int(mult * (6 + cheap * 0.8) * rnd.uniform(0.7, 1.3)))
+                    c.execute("INSERT OR REPLACE INTO signals VALUES (?,?,?,?)", (d.isoformat(), f"demo{i}", kind, n))
                 for f, add in (("E10", 0), ("E5", 12), ("B7_STANDARD", 6.5)):
                     c.execute("INSERT OR REPLACE INTO daily VALUES (?,?,?,?,?,?,?,0)",
                               (d.isoformat(), f"demo{i}", f, v + add, v + add, v + add, v + add))
