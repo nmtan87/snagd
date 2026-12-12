@@ -152,3 +152,37 @@ def test_own_domain(monkeypatch):
     assert t.get("/fuel/api/status").status_code == 200                        # absolute /fuel paths still work
     assert t.get("/privacy.html").status_code == 404                           # Snagd pages hidden there
     assert "Pumpwise" not in TestClient(app).get("/").text                      # app.snagd.uk unchanged
+
+
+def test_daily_history_and_csv(monkeypatch, tmp_path):
+    import csv, gzip
+    c = fresh()                                       # today's first prices
+    day = data.uk_day()
+    data.store_prices(c, prices(near=150.9))          # near drops 2p
+    data.store_prices(c, prices(near=151.9))          # then up 1p
+    r = c.execute("SELECT open, close, low, high, changes FROM daily WHERE day=? AND node_id='near' AND fuel='E10'", (day,)).fetchone()
+    assert tuple(r) == (152.9, 151.9, 150.9, 152.9, 2)
+    assert c.execute("SELECT COUNT(*) FROM daily WHERE day=?", (day,)).fetchone()[0] == 8      # 4 pumps x 2 fuels
+    # yesterday's rows get archived once, today's don't
+    c.execute("UPDATE daily SET day='2026-12-01' WHERE node_id='far'")
+    monkeypatch.setenv("FUEL_ARCHIVE_DIR", str(tmp_path))
+    files = data.archive_finished_days(c, today=day)
+    assert [f.name for f in files] == ["2026-12-01.csv.gz"] and data.archive_finished_days(c, today=day) == []
+    rows = list(csv.DictReader(gzip.open(files[0], "rt")))
+    assert len(rows) == 2 and rows[0]["brand"] == "ASDA" and rows[0]["postcode"] == "CR0 4XL" and float(next(r for r in rows if r["fuel"] == "E10")["close"]) == 146.9
+    assert data.status(c)["history_from"] == "2026-12-01"
+
+
+def test_export_needs_key(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from snagd.webapi import app
+    c = fresh()
+    monkeypatch.setattr(data, "conn", lambda path=None: c)
+    monkeypatch.setenv("FUEL_ARCHIVE_DIR", str(tmp_path))
+    monkeypatch.setenv("STATUS_KEY", "k" * 32)
+    t = TestClient(app)
+    assert t.get("/fuel/api/export?key=wrong").status_code == 404
+    r = t.get("/fuel/api/export?key=" + "k" * 32)
+    assert r.status_code == 200 and r.headers["content-type"] == "application/gzip"
+    import gzip
+    assert gzip.decompress(r.content).decode().startswith("day,node_id,name")

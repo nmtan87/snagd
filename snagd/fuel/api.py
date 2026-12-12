@@ -204,3 +204,19 @@ def history(station: str, fuel: str = "E10", days: int = 14):
     rows = data.conn().execute("SELECT old, new, ts FROM changes WHERE node_id=? AND fuel=? AND ts>? ORDER BY ts",
                                (station, _fuel(fuel), time.time() - max(1, min(days, 90)) * 86400)).fetchall()
     return [dict(r) for r in rows]
+
+
+@router.get("/api/export")
+def export(key: str = "", day: str = ""):
+    """Owner-only download of one day's prices for every pump (STATUS_KEY from .env)."""
+    import hmac
+    want = os.environ.get("STATUS_KEY")
+    if not want or not hmac.compare_digest(key, want):
+        raise HTTPException(404, "Not found.")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
+        day = data.uk_day()
+    f = data.archive_dir() / f"{day}.csv.gz"
+    if day == data.uk_day() or not f.exists():          # today (or a missing file): build it now
+        f = data.write_daily_csv(data.conn(), day, data.archive_dir())
+    return FileResponse(f, media_type="application/gzip", filename=f"fuel-prices-{day}.csv.gz",
+                        headers={"Cache-Control": "no-store"})

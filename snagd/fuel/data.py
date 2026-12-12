@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS alerts (
     node_id TEXT NOT NULL, fuel TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'any', created REAL,
     UNIQUE (endpoint, node_id, fuel));
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+-- One row per pump, fuel and UK calendar day: the long-run price history (the API only
+-- serves live prices, so nobody has this unless they keep it).
+CREATE TABLE IF NOT EXISTS daily (
+    day TEXT NOT NULL, node_id TEXT NOT NULL, fuel TEXT NOT NULL,
+    open REAL, close REAL, low REAL, high REAL, changes INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, node_id, fuel));
+CREATE INDEX IF NOT EXISTS idx_daily_node ON daily(node_id, fuel, day);
 """
 
 
@@ -63,6 +70,12 @@ def nice(text: str) -> str:
         lw = w.lower()
         out.append(w.upper() if len(w) <= 3 and w.isalpha() and lw not in _SMALL else string.capwords(lw))
     return " ".join(out)
+
+
+def uk_day(ts: float | None = None) -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(ts or time.time(), ZoneInfo("Europe/London")).strftime("%Y-%m-%d")
 
 
 def db_path() -> str:
@@ -176,6 +189,7 @@ def store_stations(c, rows: list) -> int:
 def store_prices(c, rows: list) -> list:
     """Upsert prices; returns the real changes [(node_id, fuel, old, new)]."""
     now, changes = time.time(), []
+    day = uk_day(now)
     c.execute("BEGIN")
     try:
         for s in rows:
@@ -194,16 +208,63 @@ def store_prices(c, rows: list) -> list:
                              changed_at=excluded.changed_at, seen=excluded.seen""",
                           (s["node_id"], fuel, price, fp.get("price_change_effective_timestamp")
                            or fp.get("price_last_updated"), now))
-                if old and abs(old[0] - price) >= 0.05:
+                moved = bool(old and abs(old[0] - price) >= 0.05)
+                if moved:
                     c.execute("INSERT INTO changes (node_id,fuel,old,new,ts) VALUES (?,?,?,?,?)",
                               (s["node_id"], fuel, old[0], price, now))
                     changes.append((s["node_id"], fuel, old[0], price))
+                c.execute("""INSERT INTO daily (day,node_id,fuel,open,close,low,high,changes) VALUES (?,?,?,?,?,?,?,0)
+                             ON CONFLICT(day,node_id,fuel) DO UPDATE SET close=excluded.close,
+                             low=MIN(low, excluded.low), high=MAX(high, excluded.high),
+                             changes=changes + ?""",
+                          (day, s["node_id"], fuel, price, price, price, price, int(moved)))
         c.execute("COMMIT")
     except Exception:
         c.execute("ROLLBACK")
         raise
     meta(c, "prices_at", now)
     return changes
+
+
+# ---------------- daily archive ----------------
+
+CSV_COLS = ["day", "node_id", "name", "brand", "postcode", "lat", "lng", "supermarket", "motorway",
+            "fuel", "open", "close", "low", "high", "changes"]
+
+
+def write_daily_csv(c, day: str, out_dir: str | Path) -> Path:
+    """Gzipped CSV of every pump's prices for one day, e.g. fuel_daily/2026-12-12.csv.gz.
+    Small (a few hundred KB) and permanent: the database can be rebuilt from these."""
+    import csv
+    import gzip
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    dest = out / f"{day}.csv.gz"
+    rows = c.execute("""SELECT d.day, d.node_id, s.name, s.brand, s.postcode, s.lat, s.lng, s.supermarket, s.motorway,
+                               d.fuel, d.open, d.close, d.low, d.high, d.changes
+                        FROM daily d LEFT JOIN stations s ON s.node_id=d.node_id WHERE d.day=?
+                        ORDER BY s.postcode, d.node_id, d.fuel""", (day,)).fetchall()
+    tmp = dest.with_suffix(".tmp")
+    with gzip.open(tmp, "wt", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(CSV_COLS)
+        w.writerows([tuple(r) for r in rows])
+    tmp.replace(dest)
+    return dest
+
+
+def archive_dir() -> Path:
+    return Path(os.environ.get("FUEL_ARCHIVE_DIR") or Path(db_path()).parent / "fuel_daily")
+
+
+def archive_finished_days(c, today: str | None = None) -> list:
+    """Write a CSV for every finished day that doesn't have one yet."""
+    today = today or uk_day()
+    done = []
+    for (day,) in c.execute("SELECT DISTINCT day FROM daily WHERE day < ? ORDER BY day", (today,)).fetchall():
+        if not (archive_dir() / f"{day}.csv.gz").exists():
+            done.append(write_daily_csv(c, day, archive_dir()))
+    return done
 
 
 # ---------------- alerts ----------------
@@ -261,6 +322,7 @@ def refresh(client: Client, c=None, push=_push) -> dict:
     changes = store_prices(c, client.all("pfs/fuel-prices"))
     out["changes"] = len(changes)
     out["alerts_sent"] = notify_changes(c, changes, push)
+    out["archived"] = [p.name for p in archive_finished_days(c)]
     return out
 
 
@@ -395,6 +457,8 @@ def on_route(c, line: list, fuel="E10", corridor_mi=1.0, litres=40.0, mpg=45.0, 
 
 
 def status(c) -> dict:
+    first = c.execute("SELECT MIN(day) FROM daily").fetchone()[0]
     return {"stations": c.execute("SELECT COUNT(*) FROM stations").fetchone()[0],
+            "history_from": first,
             "prices_at": float(meta(c, "prices_at") or 0) or None,
             "live": bool(os.environ.get("FUEL_CLIENT_ID"))}

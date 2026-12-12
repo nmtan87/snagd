@@ -151,6 +151,13 @@ def backup(now: datetime) -> Path | None:
     if extra and Path(extra).exists():
         import shutil
         shutil.copy2(dest, Path(extra) / dest.name)
+    fuel = ROOT / "fuel.db"                        # fuel price history: grows, so keep 3 nights
+    if fuel.exists():                              # (fuel_daily/*.csv.gz is the permanent record)
+        fdest = out_dir / f"fuel-{now:%Y-%m-%d}.db"
+        with sqlite3.connect(fuel) as a, sqlite3.connect(fdest) as b:
+            a.backup(b)
+        for old in sorted(out_dir.glob("fuel-*.db"))[:-3]:
+            old.unlink(missing_ok=True)
     return dest
 
 
