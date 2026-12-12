@@ -224,3 +224,45 @@ def test_best_weekday():
     _history(c, 35, lambda b, d: b - (2.0 if d.weekday() == 1 else 0) + (1.0 if d.weekday() == 4 else 0))
     r = data.best_weekday(c, *ME, "E10", 10)
     assert r["ready"] and r["best"] == "Tuesday" and r["worst"] == "Friday" and 2.8 <= r["spread_p"] <= 3.2
+
+
+def test_forecourt_rivals_and_api(monkeypatch):
+    from fastapi.testclient import TestClient
+    from snagd.webapi import app
+    from snagd.fuel import forecourt
+    c = fresh()
+    r = forecourt.rivals(c, "near", radius_mi=5, n=8)
+    s = r["summary"]["E10"]
+    assert r["me"]["id"] == "near" and {x["id"] for x in r["rivals"]} == {"cheap"}     # far is >5mi, closed excluded
+    assert s["rank"] == 2 and s["of"] == 2 and s["gap_to_cheapest"] == 4.0 and s["cheapest_rival_id"] == "cheap"
+    assert forecourt.find(c, "tesco")[0]["id"] == "cheap" and forecourt.find(c, "SW2 1RW")[0]["id"] == "cheap"
+    assert forecourt.find(c, lat=51.4640, lng=-0.1340)[0]["id"] == "near"
+    # API on live data
+    monkeypatch.setattr(data, "conn", lambda path=None: c)
+    t = TestClient(app)
+    assert t.get("/fuel/forecourt").status_code == 200
+    j = t.get("/fuel/api/fc/rivals", params={"station": "near", "radius": 5}).json()
+    assert j["demo"] is False and j["summary"]["E10"]["mine"] == 152.9 and len(j["trend"]["mine"]) == 7
+    assert t.get("/fuel/api/fc/rivals", params={"station": "nope"}).status_code == 404
+    sub = {"endpoint": "https://push.example/fc", "keys": {"p256dh": "k", "auth": "a"}}
+    assert t.post("/fuel/api/fc/watch", json={"subscription": sub, "stations": ["cheap", "far", "bogus"], "fuel": "E10"}).json() == {"watching": 2}
+    # lead capture
+    sent = []
+    import snagd.watchdog as w
+    monkeypatch.setattr(w, "notify_owner", lambda t_, b: sent.append((t_, b)))
+    assert t.post("/fuel/api/fc/interest", json={"email": "bad@nodot"}).status_code == 400
+    assert t.post("/fuel/api/fc/interest", json={"email": "owner@forecourt.co.uk", "name": "Raj", "forecourt": "Shell X"}).json() == {"ok": True}
+    assert c.execute("SELECT forecourt FROM fc_interest").fetchone()[0] == "Shell X" and sent and "Raj" in sent[0][1]
+
+
+def test_forecourt_demo_market(monkeypatch):
+    from fastapi.testclient import TestClient
+    from snagd.webapi import app
+    empty = data.conn(os.path.join(tempfile.mkdtemp(), "empty.db"))
+    monkeypatch.setattr(data, "conn", lambda path=None, _o=data.conn: _o(path) if path else empty)
+    t = TestClient(app)
+    f = t.get("/fuel/api/fc/find", params={"q": "shell"}).json()
+    assert f["demo"] is True and f["stations"][0]["name"] == "Shell Clapham Road"
+    r = t.get("/fuel/api/fc/rivals", params={"station": f["stations"][0]["id"], "radius": 2}).json()
+    assert r["demo"] and r["summary"]["E10"]["rank"] > 1 and len(r["rivals"]) >= 5
+    assert sum(1 for d in r["trend"]["mine"] if d["close"]) == 7

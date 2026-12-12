@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PumpRadar for forecourts · know the moment your rivals move</title>
+<meta name="description" content="Your nearest rivals' fuel prices, live, with an alert the moment any of them moves. Built on the UK Government's Fuel Finder data.">
+<meta name="theme-color" content="#0f4c5c">
+<link rel="icon" href="/fuel/icon-192.png">
+<style>
+:root{--ink:#14232b;--muted:#5d6b72;--line:#e3e6e4;--paper:#f6f7f4;--card:#fff;--brand:#0f4c5c;--brand2:#0b3946;
+--good:#177245;--goodbg:#e6f4ec;--bad:#a8321e;--badbg:#fbeae6;--amber:#f2a541;--amberbg:#fff6e5}
+*{box-sizing:border-box}html,body{margin:0}
+body{font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--paper)}
+header{background:var(--brand);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
+.wrap{max-width:860px;margin:0 auto}
+header .row{display:flex;align-items:center;gap:10px}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--amber);display:grid;place-items:center;font-weight:800;color:var(--brand2)}
+header h1{font-size:19px;margin:0}header small{display:block;opacity:.8;font-size:12px}
+main{padding:14px}
+.hero{padding:10px 2px 6px}.hero h2{font-size:26px;line-height:1.15;margin:4px 0 8px;letter-spacing:-.4px}
+.hero p{margin:0;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+input,select,textarea{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+label{font-size:13px;color:var(--muted);display:block;margin:8px 0 4px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:600;border:0;border-radius:10px;
+padding:12px 14px;background:var(--brand);color:#fff;cursor:pointer;text-decoration:none}
+.btn.ghost{background:#eef2f1;color:var(--brand2)}.btn.amber{background:var(--amber);color:var(--brand2)}.btn.block{width:100%}
+.row2{display:flex;gap:8px}.row2>*{flex:1}
+.muted{color:var(--muted)}.small{font-size:13px}.hide{display:none}
+.demo{background:var(--amberbg);border:1px solid #f4dfb4;border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.pick{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;font:inherit;cursor:pointer}
+.pick b{display:block}
+.tabs{display:flex;gap:6px;margin:4px 0 12px}.tabs button{flex:1;border:1px solid var(--line);background:#fff;border-radius:99px;padding:8px 0;font:inherit;font-size:14px;cursor:pointer}
+.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media(min-width:700px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:24px;letter-spacing:-.4px}.stat span{font-size:13px;color:var(--muted)}
+.up{color:var(--bad)}.down{color:var(--good)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{white-space:nowrap;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left;padding:6px 6px;border-bottom:1px solid var(--line)}
+td{padding:10px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{text-align:right;white-space:nowrap}tr.me td{background:#eef6f3;font-weight:700}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;background:#eef2f1;color:var(--brand2);margin-left:4px}
+.chart svg{width:100%;height:auto;display:block}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.price-card{border:2px solid var(--amber)}
+.price-card .big{font-size:34px;font-weight:800;letter-spacing:-.6px}
+ul.ticks{padding-left:0;list-style:none;margin:10px 0}ul.ticks li{padding:3px 0}ul.ticks li:before{content:"✓ ";color:var(--good);font-weight:800}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:9;max-width:90%}
+@media(max-width:560px){.wide{display:none}td{padding:9px 4px}table{font-size:14px}}
+footer{font-size:12px;color:var(--muted);padding:6px 14px 30px}
+</style>
+</head>
+<body>
+<header><div class="wrap row"><div class="logo">P</div><div><h1>PumpRadar <span style="opacity:.75;font-weight:500">for forecourts</span></h1><small>Know the moment your rivals move</small></div></div></header>
+
+<main class="wrap">
+  <div class="hero" id="hero">
+    <h2>Your rivals' prices, live.<br>An alert the moment any of them moves.</h2>
+    <p>Every UK forecourt must now publish price changes within 30 minutes. PumpRadar watches the ones around you, so you don't have to drive past them.</p>
+  </div>
+
+  <div id="demo" class="demo hide">You're looking at <b>sample data</b> for a made-up market in South London. Live prices for every UK forecourt are being switched on.</div>
+
+  <!-- step 1: find your forecourt -->
+  <section id="s-find" class="card">
+    <b>Find your forecourt</b>
+    <div class="row2" style="margin-top:10px">
+      <input id="q" placeholder="Name, brand or postcode" autocomplete="off">
+      <button class="btn ghost" id="me" style="flex:0 0 auto">📍 Near me</button>
+    </div>
+    <div id="picks"></div>
+  </section>
+
+  <!-- step 2: dashboard -->
+  <section id="s-dash" class="hide">
+    <div class="card">
+      <div class="small muted">Your forecourt</div>
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap">
+        <b id="me-name" style="font-size:19px"></b>
+        <button class="btn ghost" id="change" style="padding:6px 10px;font-size:13px">Change</button>
+      </div>
+      <div class="small muted" id="me-addr"></div>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button data-f="E10" class="on">Petrol</button><button data-f="B7_STANDARD">Diesel</button><button data-f="E5">Super</button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+    <div class="card small" id="mover" style="margin-top:12px"></div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <b>Your rivals within <select id="radius" style="width:auto;padding:4px 6px;display:inline-block">
+          <option value="1">1 mile</option><option value="2" selected>2 miles</option><option value="3">3 miles</option><option value="5">5 miles</option></select></b>
+        <button class="btn" id="watch">🔔 Alert me when any rival moves</button>
+      </div>
+      <div style="overflow-x:auto;margin-top:8px"><table id="tbl"></table></div>
+    </div>
+
+    <div class="card chart">
+      <b>Last 7 days: you vs your rivals</b>
+      <div id="chart"></div>
+      <div class="legend"><span><i style="background:var(--brand)"></i>You</span><span><i style="background:var(--amber)"></i>Rivals' average</span><span><i style="background:var(--good)"></i>Cheapest rival</span></div>
+      <div class="small muted" id="chart-note" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card price-card" id="signup">
+      <div class="big">£39<span style="font-size:16px;font-weight:600" class="muted"> / month per site</span></div>
+      <b>First month free. No contract. Cancel any time.</b>
+      <ul class="ticks small">
+        <li>Up to 15 rivals of your choice, refreshed every 15 minutes</li>
+        <li>Phone alert the moment any rival changes price</li>
+        <li>Daily summary: where you rank, the gaps, who moved</li>
+        <li>Full price history: who leads, who follows, which days they move</li>
+      </ul>
+      <label for="i-name">Your name</label><input id="i-name" autocomplete="name">
+      <label for="i-email">Email</label><input id="i-email" type="email" autocomplete="email">
+      <label for="i-phone">Phone (optional)</label><input id="i-phone" type="tel" autocomplete="tel">
+      <button class="btn amber block" id="i-go" style="margin-top:12px">Start my free month</button>
+      <div class="small muted" style="margin-top:8px">We'll set you up personally and confirm your rival list. We only use your details to contact you about PumpRadar.</div>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">Prices from the UK Government Fuel Finder scheme (Open Government Licence). PumpRadar is independent and not affiliated with the government or any fuel retailer. Contact: hello@snagd.uk</footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const ST = {station:null, fuel:"E10", demo:false, data:null};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const demoQ = () => new URLSearchParams(location.search).get("demo") === "1" ? "&demo=1" : "";
+function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3400)}
+async function api(p, o){const r=await fetch("/fuel/api/"+p,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||"Something went wrong");return j}
+const fmt = v => v == null ? "–" : v.toFixed(1);
+const signed = v => (v > 0 ? "+" : "") + v.toFixed(1) + "p";
+function when(ts){if(!ts)return"";const d=new Date(ts);const m=Math.round((Date.now()-d)/60000);
+  return m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:d.toLocaleDateString("en-GB",{day:"numeric",month:"short"})}
+
+// ---------- find ----------
+let tmr;
+$("#q").addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(() => search($("#q").value), 250); });
+$("#me").onclick = () => navigator.geolocation?.getCurrentPosition(p => search("", p.coords.latitude, p.coords.longitude),
+  () => toast("Couldn't get your location. Search by name or postcode."));
+async function search(q, lat, lng){
+  const p = lat != null ? `lat=${lat}&lng=${lng}` : `q=${encodeURIComponent(q)}`;
+  if (lat == null && q.trim().length < 2) { $("#picks").innerHTML = ""; return; }
+  const r = await api(`fc/find?${p}${demoQ()}`).catch(e => ({stations:[], error:e.message}));
+  ST.demo = !!r.demo; $("#demo").classList.toggle("hide", !ST.demo);
+  $("#picks").innerHTML = r.stations.length ? r.stations.map(s =>
+    `<button class="pick" data-id="${esc(s.id)}"><b>${esc(s.name)}</b><span class="small muted">${esc([s.address, s.postcode].filter(Boolean).join(" · "))}</span></button>`).join("")
+    : `<div class="small muted" style="margin-top:8px">${ST.demo ? "Try “Shell” or “Clapham” in the sample market." : "No forecourts found."}</div>`;
+}
+document.addEventListener("click", e => { const b = e.target.closest(".pick"); if (b) open(b.dataset.id); });
+$("#change").onclick = () => { $("#s-dash").classList.add("hide"); $("#s-find").classList.remove("hide"); $("#hero").classList.remove("hide"); };
+
+// ---------- dashboard ----------
+async function open(id){
+  ST.station = id;
+  try { localStorage.setItem("pr_station", id) } catch {}
+  await load();
+  $("#s-find").classList.add("hide"); $("#hero").classList.add("hide"); $("#s-dash").classList.remove("hide");
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  ST.fuel = b.dataset.f; document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b)); load(); });
+$("#radius").onchange = load;
+
+async function load(){
+  const r = await api(`fc/rivals?station=${encodeURIComponent(ST.station)}&radius=${$("#radius").value}&fuel=${ST.fuel}${demoQ()}`);
+  ST.data = r; ST.demo = r.demo; $("#demo").classList.toggle("hide", !r.demo);
+  $("#me-name").textContent = r.me.name; $("#me-addr").textContent = r.me.address || "";
+  const s = r.summary[ST.fuel];
+  if (!s) {
+    $("#stats").innerHTML = `<div class="stat" style="grid-column:1/-1">No ${esc($("#tabs .on").textContent.toLowerCase())} prices for you or your rivals yet.</div>`;
+    $("#mover").textContent = ""; table(r); chart(r); return;
+  }
+  const byId = Object.fromEntries([r.me, ...r.rivals].map(x => [x.id, x]));
+  $("#stats").innerHTML = `
+    <div class="stat"><span>Your price</span><b>${fmt(s.mine)}p</b></div>
+    <div class="stat"><span>Your position</span><b>${ordinal(s.rank)} <span style="font-size:15px">of ${s.of}</span></b></div>
+    <div class="stat"><span>vs cheapest rival</span><b class="${s.gap_to_cheapest>0?"up":"down"}">${signed(s.gap_to_cheapest)}</b><span>${esc(byId[s.cheapest_rival_id]?.name || "")}</span></div>
+    <div class="stat"><span>vs local average</span><b class="${s.gap_to_avg>0?"up":"down"}">${signed(s.gap_to_avg)}</b><span>avg ${fmt(s.rival_avg)}p</span></div>`;
+  const m = s.last_mover && byId[s.last_mover];
+  $("#mover").innerHTML = m ? `⏱️ Last rival to move: <b>${esc(m.name)}</b>, now ${fmt(m.prices[ST.fuel]?.price)}p, ${esc(when(s.last_move_at))}.` : "";
+  table(r); chart(r);
+}
+const ordinal = n => n + (["th","st","nd","rd"][(n%100-20)%10] || ["th","st","nd","rd"][n%100] || "th");
+function table(r){
+  const f = ST.fuel, mine = r.me.prices[f]?.price;
+  const rows = [r.me, ...r.rivals].filter(x => x.prices[f]).sort((a,b) => a.prices[f].price - b.prices[f].price);
+  $("#tbl").innerHTML = `<tr><th>Forecourt</th><th class="n">Miles</th><th class="n">Price</th><th class="n">vs you</th><th class="n wide">Changed</th></tr>` +
+    rows.map(x => { const p = x.prices[f].price, d = mine != null ? p - mine : null, me = x.id === r.me.id;
+      return `<tr class="${me?"me":""}"><td>${esc(x.name)}${me?'<span class="tag">You</span>':""}${x.supermarket&&!me?'<span class="tag">Supermarket</span>':""}</td>
+        <td class="n">${me?"–":x.miles}</td><td class="n">${fmt(p)}p</td>
+        <td class="n ${d>0?"up":d<0?"down":""}">${me||d==null?"":signed(d)}</td><td class="n small muted wide">${esc(when(x.prices[f].changed_at))}</td></tr>`; }).join("");
+}
+function chart(r){
+  const t = r.trend; if (!t) return;
+  const pts = t.mine.map((d,i) => ({x:i, me:d.close, avg:t.rivals[i].rivals, low:t.rivals[i].low, lab:i===6?"Today":d.weekday}));
+  const vals = pts.flatMap(p => [p.me, p.avg, p.low]).filter(v => v != null);
+  if (vals.length < 4) { $("#chart").innerHTML = `<div class="small muted">History builds up from the day live data is switched on.</div>`; $("#chart-note").textContent=""; return; }
+  const lo = Math.floor(Math.min(...vals) - 1), hi = Math.ceil(Math.max(...vals) + 1), W = 640, H = 220, L = 40, R = 26, T = 10, B = 28;
+  const X = i => L + i * (W - L - R) / 6, Y = v => T + (hi - v) * (H - T - B) / (hi - lo);
+  const line = (k, col, w) => { const p = pts.filter(q => q[k] != null); return p.length > 1 ?
+    `<polyline fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" points="${p.map(q => `${X(q.x)},${Y(q[k])}`).join(" ")}"/>` : ""; };
+  const grid = [...Array(5)].map((_, i) => { const v = lo + (hi - lo) * i / 4; return `<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e3e6e4"/><text x="${L-6}" y="${Y(v)+4}" font-size="11" text-anchor="end" fill="#5d6b72">${v.toFixed(0)}</text>`; }).join("");
+  const labs = pts.map(p => `<text x="${X(p.x)}" y="${H-8}" font-size="11" text-anchor="middle" fill="#5d6b72">${p.lab}</text>`).join("");
+  $("#chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Your price against rivals over 7 days">${grid}${labs}
+    ${line("low","#177245",2)}${line("avg","#f2a541",2.5)}${line("me","#0f4c5c",3.5)}
+    ${pts.filter(p=>p.me!=null).map(p=>`<circle cx="${X(p.x)}" cy="${Y(p.me)}" r="3.5" fill="#0f4c5c"/>`).join("")}</svg>`;
+  const gaps = pts.filter(p => p.me != null && p.avg != null).map(p => p.me - p.avg);
+  const g = gaps.length ? gaps.reduce((a,b)=>a+b,0)/gaps.length : null;
+  $("#chart-note").textContent = g == null ? "" : `On average this week you were ${Math.abs(g).toFixed(1)}p ${g >= 0 ? "above" : "below"} your rivals' average.`;
+}
+
+// ---------- alerts on all rivals ----------
+function b64(s){const p="=".repeat((4-s.length%4)%4);const r=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from([...r].map(c=>c.charCodeAt(0)))}
+$("#watch").onclick = async () => {
+  if (ST.demo) { toast("Alerts switch on with live prices. Start your free month below and we'll set them up."); $("#signup").scrollIntoView({behavior:"smooth"}); return; }
+  try {
+    const st = await api("status");
+    if (!st.vapid_public_key || !("serviceWorker" in navigator) || !("PushManager" in window)) return toast("This browser can't do alerts. Try Chrome, or add to your home screen on iPhone.");
+    const reg = await navigator.serviceWorker.register("/fuel/sw.js", {scope:"/fuel/"});
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) { if (await Notification.requestPermission() !== "granted") return toast("Allow notifications to get rival alerts.");
+      sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64(st.vapid_public_key)}); }
+    const r = await api("fc/watch", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({subscription:sub.toJSON(), stations:ST.data.rivals.map(x => x.id), fuel:ST.fuel})});
+    toast(`Watching ${r.watching} rivals. We'll ping you when any of them moves.`);
+  } catch(e) { toast(e.message) }
+};
+
+// ---------- sign-up ----------
+$("#i-go").onclick = async () => {
+  const body = {email:$("#i-email").value, name:$("#i-name").value, phone:$("#i-phone").value,
+                forecourt:ST.data ? `${ST.data.me.name} (${ST.station})${ST.demo?" [from demo]":""}` : ""};
+  try { await api("fc/interest", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    $("#signup").innerHTML = `<b style="font-size:18px">Thanks${body.name?`, ${esc(body.name.split(" ")[0])}`:""}! 🎉</b><p class="muted">We'll be in touch within a day to set up your rival list and start your free month.</p>`;
+  } catch(e) { toast(e.message) }
+};
+
+// ---------- start ----------
+(async () => {
+  let saved = null; try { saved = localStorage.getItem("pr_station") } catch {}
+  const r = await api(`fc/find?q=xx${demoQ()}`).catch(() => ({}));
+  ST.demo = !!r.demo; $("#demo").classList.toggle("hide", !ST.demo);
+  if (ST.demo) { $("#q").placeholder = "Try “Shell” or “Clapham” (sample market)"; }
+  if (saved) open(saved).catch(() => {});
+})();
+</script>
+</body>
+</html>

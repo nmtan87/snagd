@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS alerts (
     node_id TEXT NOT NULL, fuel TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'any', created REAL,
     UNIQUE (endpoint, node_id, fuel));
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS fc_interest (
+    id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, forecourt TEXT, phone TEXT, note TEXT, ts REAL);
 -- One row per pump, fuel and UK calendar day: the long-run price history (the API only
 -- serves live prices, so nobody has this unless they keep it).
 CREATE TABLE IF NOT EXISTS daily (
@@ -60,7 +62,7 @@ CREATE INDEX IF NOT EXISTS idx_daily_node ON daily(node_id, fuel, day);
 """
 
 
-_SMALL = {"of", "the", "and", "on", "in", "at", "by"}
+_UPPER = {"BP", "JET", "EG", "MFG", "SGN", "MSA", "UK", "BWOC", "MRH", "DCI", "M1", "M4", "M6", "M25", "A1", "A3"}
 
 
 def nice(text: str) -> str:
@@ -68,7 +70,7 @@ def nice(text: str) -> str:
     out = []
     for w in (text or "").split():
         lw = w.lower()
-        out.append(w.upper() if len(w) <= 3 and w.isalpha() and lw not in _SMALL else string.capwords(lw))
+        out.append(w.upper() if w.upper() in _UPPER else string.capwords(lw))
     return " ".join(out)
 
 

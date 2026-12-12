@@ -230,3 +230,85 @@ def week(station: str, fuel: str = "E10"):
 @router.get("/api/weekday")
 def weekday(lat: float, lng: float, fuel: str = "E10", radius: float = 5):
     return data.best_weekday(data.conn(), lat, lng, _fuel(fuel), max(1, min(radius, 25))) or {"ready": False}
+
+
+# ---------------- forecourt owners (PumpRadar for forecourts) ----------------
+
+from . import forecourt  # noqa: E402
+
+
+def _fc_conn(demo: int):
+    c = data.conn()
+    if demo or not c.execute("SELECT 1 FROM prices LIMIT 1").fetchone():
+        return forecourt.demo_conn(), True
+    return c, False
+
+
+@router.get("/forecourt")
+def forecourt_page():
+    return FileResponse(STATIC / "forecourt.html", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/api/fc/find")
+def fc_find(q: str = "", lat: float | None = None, lng: float | None = None, demo: int = 0):
+    c, is_demo = _fc_conn(demo)
+    return {"demo": is_demo, "stations": forecourt.find(c, q, lat, lng)}
+
+
+@router.get("/api/fc/rivals")
+def fc_rivals(station: str, radius: float = 2, n: int = 8, fuel: str = "E10", demo: int = 0):
+    c, is_demo = _fc_conn(demo)
+    r = forecourt.rivals(c, station, max(0.5, min(radius, 10)), max(2, min(n, 15)))
+    if not r:
+        raise HTTPException(404, "Forecourt not found.")
+    r["trend"] = forecourt.trend(c, station, [x["id"] for x in r["rivals"]], _fuel(fuel))
+    r["demo"] = is_demo
+    return r
+
+
+class BulkAlert(BaseModel):
+    subscription: Sub
+    stations: list[str] = Field(max_length=15)
+    fuel: str
+
+
+@router.post("/api/fc/watch")
+def fc_watch(a: BulkAlert):
+    """Watch every rival at once: one push per rival price move."""
+    c = data.conn()
+    ok = 0
+    for s in a.stations:
+        if c.execute("SELECT 1 FROM stations WHERE node_id=?", (s,)).fetchone():
+            c.execute("""INSERT INTO alerts (endpoint,p256dh,auth,node_id,fuel,kind,created) VALUES (?,?,?,?,?,?,?)
+                         ON CONFLICT(endpoint,node_id,fuel) DO NOTHING""",
+                      (a.subscription.endpoint, a.subscription.keys.get("p256dh", ""), a.subscription.keys.get("auth", ""),
+                       s, _fuel(a.fuel), "any", time.time()))
+            ok += 1
+    return {"watching": ok}
+
+
+class Interest(BaseModel):
+    email: str = Field(min_length=5, max_length=200)
+    name: str = Field(default="", max_length=100)
+    forecourt: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=40)
+    note: str = Field(default="", max_length=1000)
+
+
+@router.post("/api/fc/interest")
+def fc_interest(i: Interest):
+    """'Start my free month' on the forecourt page: store the lead and ping the owner."""
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", i.email.strip()):
+        raise HTTPException(400, "Please enter a valid email.")
+    c = data.conn()
+    recent = c.execute("SELECT COUNT(*) FROM fc_interest WHERE ts>?", (time.time() - 3600,)).fetchone()[0]
+    if recent > 30:
+        raise HTTPException(429, "Too many requests. Try again later.")
+    c.execute("INSERT INTO fc_interest (email,name,forecourt,phone,note,ts) VALUES (?,?,?,?,?,?)",
+              (i.email.strip(), i.name.strip(), i.forecourt.strip(), i.phone.strip(), i.note.strip(), time.time()))
+    try:
+        from ..watchdog import notify_owner
+        notify_owner("⛽ PumpRadar lead", f"{i.forecourt or 'A forecourt'}: {i.name} {i.email} {i.phone}".strip())
+    except Exception:
+        pass
+    return {"ok": True}
