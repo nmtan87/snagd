@@ -21,3 +21,7 @@ daily_latest.csv
 __pycache__/
 *.pyc
 fuel.db*
+mobile/node_modules/
+mobile/www/
+mobile/android/app/google-services.json
+mobile/ios/App/App/GoogleService-Info.plist

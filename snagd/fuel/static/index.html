@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Pumpwise · cheapest fuel near you</title>
+<title>PumpRadar · cheapest fuel near you</title>
 <meta name="description" content="Live UK fuel prices. The cheapest fill-up near you or on your route, with the cost of the detour counted in.">
 <meta name="theme-color" content="#0f4c5c">
 <link rel="manifest" href="/fuel/manifest.webmanifest">
 <link rel="icon" href="/fuel/icon-192.png">
 <link rel="apple-touch-icon" href="/fuel/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Pumpwise">
+<meta name="apple-mobile-web-app-title" content="PumpRadar">
 <style>
 :root{--ink:#14232b;--muted:#5d6b72;--line:#e3e6e4;--paper:#f6f7f4;--card:#fff;--brand:#0f4c5c;--brand2:#0b3946;
 --good:#177245;--goodbg:#e6f4ec;--bad:#a8321e;--badbg:#fbeae6;--amber:#f2a541}
@@ -19,7 +19,7 @@ body{font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif
 padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 header{background:var(--brand);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
 header .row{display:flex;align-items:center;gap:10px;max-width:640px;margin:0 auto}
-.logo{width:34px;height:34px;border-radius:9px;background:var(--amber);display:grid;place-items:center;font-weight:800;color:var(--brand2)}
+.logo{width:34px;height:34px;border-radius:9px;box-shadow:0 0 0 1.5px rgba(255,255,255,.35);background:var(--amber);display:grid;place-items:center;font-weight:800;color:var(--brand2)}
 header h1{font-size:19px;margin:0;letter-spacing:-.2px}header small{display:block;opacity:.8;font-size:12px}
 main{max-width:640px;margin:0 auto;padding:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
@@ -57,11 +57,21 @@ font-size:14px;z-index:9;max-width:90%}
 .bars .lo i{background:var(--good)}.bars .today b{color:var(--ink)}
 .linkbtn{background:none;border:0;padding:8px 0 0;color:var(--brand2);font:inherit;cursor:pointer;text-decoration:underline}
 .insight{background:#eef6f3;border:1px solid #d2e6df}
+.plate{font:800 24px/1 "Arial Black",Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;text-align:center;
+background:#f7d117;border:2px solid #1a1a1a;border-radius:8px;color:#111;padding:12px 10px}
+.plate::placeholder{color:#8a7a2a;letter-spacing:1px;font-size:18px}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.facts div{background:var(--paper);border-radius:10px;padding:9px 10px;font-size:13px;color:var(--muted)}
+.facts b{display:block;font-size:16px;color:var(--ink)}
+.due.soon b{color:var(--bad)}.due.ok b{color:var(--good)}
+.seg{display:flex;background:#eef2f1;border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:none;font:inherit;font-size:14px;padding:9px 4px;border-radius:8px;color:var(--brand2);cursor:pointer}
+.seg button.on{background:#fff;font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
-<header><div class="row"><div class="logo">P</div><div><h1>Pumpwise</h1><small id="fresh">Live UK fuel prices</small></div></div></header>
+<header><div class="row"><img class="logo" src="icon-192.png" alt=""><div><h1>PumpRadar</h1><small id="fresh">Live UK fuel prices</small></div></div></header>
 
 <main>
   <div id="notlive" class="note hide">Live prices are being switched on. Check back shortly.</div>
@@ -112,18 +122,35 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
     <div class="card">
       <b>Price alerts</b>
       <p class="small muted" style="margin:6px 0 0">Tap 🔔 on any station and we'll tell you the moment it cuts or raises its price.</p>
-      <p id="ios-note" class="small hide" style="margin:8px 0 0">On iPhone: tap Share, then <b>Add to Home Screen</b>, and open Pumpwise from there to get alerts.</p>
+      <p id="ios-note" class="small hide" style="margin:8px 0 0">On iPhone: tap Share, then <b>Add to Home Screen</b>, and open PumpRadar from there to get alerts.</p>
     </div>
     <div id="watch-out"></div>
   </section>
+
+  <!-- My car -->
+  <section id="v-car" class="hide">
+    <div class="card">
+      <b>Your car</b>
+      <p class="small muted" style="margin:6px 0 10px">Enter your number plate and we'll set your fuel and mpg, and show when your MOT and tax are due.</p>
+      <input id="reg" class="plate" placeholder="AB12 CDE" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button class="btn block" id="reg-go" style="margin-top:10px">Look up my car</button>
+      <p class="small muted" style="margin:8px 0 0">Your plate stays on this phone. We look it up with the DVLA and don't keep it.</p>
+    </div>
+    <div id="car-out"></div>
+    <div class="card">
+      <b>Directions open in</b>
+      <div class="seg" id="maps" style="margin-top:10px"><button data-m="google">Google Maps</button><button data-m="apple">Apple Maps</button><button data-m="waze">Waze</button></div>
+    </div>
+  </section>
 </main>
 
-<footer>Prices from the UK Government Fuel Finder scheme (Open Government Licence). Retailers must report changes within 30 minutes. Always check the price at the pump. We count anonymous views and taps per station to show forecourts how many drivers see them; we never store who you are or where you are.</footer>
+<footer><a id="privacy" href="privacy" style="color:inherit">Privacy</a> · Prices from the UK Government Fuel Finder scheme (Open Government Licence). Retailers must report changes within 30 minutes. Always check the price at the pump. We count anonymous views and taps per station to show forecourts how many drivers see them; we never store who you are or where you are.</footer>
 
 <nav>
   <button data-v="near" class="on"><b>⛽</b>Nearby</button>
   <button data-v="route"><b>🛣️</b>Route</button>
   <button data-v="watch"><b>🔔</b>Alerts</button>
+  <button data-v="car"><b>🚗</b>My car</button>
 </nav>
 
 <script>
@@ -135,17 +162,33 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const gbp = n => (n < 0 ? "-" : "") + "£" + Math.abs(n).toFixed(2);
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
 function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3200)}
-async function api(path, opts){const r=await fetch("/fuel/api/"+path,opts);const j=await r.json().catch(()=>({}));
+const BASE = window.PR_BASE || "/fuel";                       // the phone apps point this at the live server
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const PLUG = (window.Capacitor && window.Capacitor.Plugins) || {};
+async function api(path, opts){const r=await fetch(BASE+"/api/"+path,opts);const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(j.detail||"Something went wrong");return j}
 const prefs = () => ({fuel:$("#fuel").value, litres:+$("#litres").value||40, mpg:+$("#mpg").value||45});
 function ago(ts){if(!ts)return"";const m=Math.round((Date.now()/1000-ts)/60);return m<2?"just now":m<60?m+" min ago":Math.round(m/60)+" h ago"}
-function mapsUrl(s){const d=`${s.lat},${s.lng}`;return isIOS?`https://maps.apple.com/?daddr=${d}&dirflg=d`
-  :`https://www.google.com/maps/dir/?api=1&destination=${d}&travelmode=driving`}
+const mapsApp = () => store.get("maps", isIOS ? "apple" : "google");
+function mapsUrl(s){const d=`${s.lat},${s.lng}`, m=mapsApp();
+  if (m==="apple") return `https://maps.apple.com/?daddr=${d}&dirflg=d`;
+  if (m==="waze") return `https://waze.com/ul?ll=${d}&navigate=yes`;
+  return `https://www.google.com/maps/dir/?api=1&destination=${d}&travelmode=driving`}
+function beacon(path, body){const url=BASE+"/api/"+path, j=JSON.stringify(body);
+  try { if (NATIVE) fetch(url,{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:j});
+        else navigator.sendBeacon(url, new Blob([j],{type:"application/json"})) } catch {}}
+// location: the native plugin in the apps (one clean permission prompt), the browser otherwise
+function getPos(){
+  if (NATIVE && PLUG.Geolocation) return PLUG.Geolocation.getCurrentPosition({enableHighAccuracy:false, timeout:10000});
+  return new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(ok, no,
+    {enableHighAccuracy:false, timeout:10000, maximumAge:300000}) : no(new Error("no geolocation")));
+}
 
 // ---------- tabs ----------
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
 function show(v){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
-  ["near","route","watch"].forEach(x=>$("#v-"+x).classList.toggle("hide",x!==v));if(v==="watch")loadWatch()}
+  ["near","route","watch","car"].forEach(x=>$("#v-"+x).classList.toggle("hide",x!==v));if(v==="watch")loadWatch();
+  if(v==="car")showCar()}
 
 // ---------- prefs ----------
 ["fuel","litres","mpg"].forEach(id=>$("#"+id).addEventListener("change",()=>{store.set(id,$("#"+id).value);
@@ -182,7 +225,7 @@ function card(s, opts={}){
 document.addEventListener("click", e => {const b=e.target.closest("[data-watch]"); if(b) toggleWatch(b.dataset.watch, b)});
 // anonymous count of direction taps per station (no user or location is sent)
 document.addEventListener("click", e => { const a = e.target.closest("[data-dir]"); if (!a) return;
-  try { navigator.sendBeacon("/fuel/api/tap", new Blob([JSON.stringify({station:a.dataset.dir, kind:"directions"})], {type:"application/json"})) } catch {} });
+  beacon("tap", {station:a.dataset.dir, kind:"directions"}); });
 document.addEventListener("click", async e => {
   const w = e.target.closest("[data-wrong]"); if (w) { document.getElementById("wr-"+w.dataset.wrong)?.classList.toggle("hide"); return; }
   const sb = e.target.closest("[data-wrongsend]"); if (!sb) return;
@@ -224,14 +267,11 @@ async function weekdayInsight(p){
 }
 
 // ---------- nearby ----------
-$("#locate").onclick = () => {
-  if (!navigator.geolocation) return toast("Location isn't available. Enter a postcode.");
+$("#locate").onclick = async () => {
   $("#locate").disabled = true; $("#locate").textContent = "Finding you…";
-  navigator.geolocation.getCurrentPosition(p => {
-    $("#locate").disabled = false; $("#locate").textContent = "📍 Use my location";
-    ST.here = {lat:p.coords.latitude, lng:p.coords.longitude, label:"you"}; findNear(ST.here);
-  }, () => { $("#locate").disabled = false; $("#locate").textContent = "📍 Use my location"; toast("Couldn't get your location. Enter a postcode."); },
-  {enableHighAccuracy:false, timeout:10000, maximumAge:300000});
+  try { const p = await getPos(); ST.here = {lat:p.coords.latitude, lng:p.coords.longitude, label:"you"}; findNear(ST.here); }
+  catch { toast("Couldn't get your location. Enter a postcode."); }
+  $("#locate").disabled = false; $("#locate").textContent = "📍 Use my location";
 };
 $("#go").onclick = async () => { const q=$("#where").value.trim(); if(!q) return $("#locate").click();
   try { const g = await api("geocode?q="+encodeURIComponent(q)); store.set("where", q); ST.here = g; findNear(g);} catch(e){toast(e.message)} };
@@ -254,7 +294,7 @@ async function findNear(p){
 }
 
 // ---------- route ----------
-$("#from-me").onclick = () => navigator.geolocation?.getCurrentPosition(p => {
+$("#from-me").onclick = () => getPos().then(p => {
   ST.from = {lat:p.coords.latitude, lng:p.coords.longitude}; $("#from").value = "My location"; }, () => toast("Couldn't get your location."));
 $("#from").addEventListener("input", () => { ST.from = null });
 $("#route-go").onclick = async () => {
@@ -274,10 +314,18 @@ $("#route-go").onclick = async () => {
 
 // ---------- alerts ----------
 function b64(s){const p="=".repeat((4-s.length%4)%4);const r=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from([...r].map(c=>c.charCodeAt(0)))}
+async function nativeSub(ask){
+  const FM = PLUG.FirebaseMessaging; if (!FM) { if (ask) toast("Alerts aren't available in this version."); return null; }
+  let perm = (await FM.checkPermissions()).receive;
+  if (perm !== "granted" && ask) perm = (await FM.requestPermissions()).receive;
+  if (perm !== "granted") { if (ask) toast("Allow notifications in Settings to get price alerts."); return null; }
+  const {token} = await FM.getToken(); return ST.sub = token ? {endpoint:"fcm:"+token, keys:{}} : null;
+}
 async function pushSub(ask){
+  if (NATIVE) return nativeSub(ask);
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    if (ask) toast(isIOS ? "On iPhone, add Pumpwise to your Home Screen first (Share → Add to Home Screen)." : "This browser can't do alerts."); return null; }
-  const reg = await navigator.serviceWorker.register("/fuel/sw.js", {scope:"/fuel/"});
+    if (ask) toast(isIOS ? "On iPhone, add PumpRadar to your Home Screen first (Share → Add to Home Screen)." : "This browser can't do alerts."); return null; }
+  const reg = await navigator.serviceWorker.register(BASE+"/sw.js", {scope:BASE+"/"});
   let sub = await reg.pushManager.getSubscription();
   if (!sub && ask) {
     if (!ST.vapid) { toast("Alerts aren't switched on yet."); return null; }
@@ -301,7 +349,7 @@ async function toggleWatch(id, btn){
   } catch(e) { toast(e.message) }
 }
 async function loadWatch(){
-  const out = $("#watch-out"); $("#ios-note").classList.toggle("hide", !(isIOS && !navigator.standalone));
+  const out = $("#watch-out"); $("#ios-note").classList.toggle("hide", NATIVE || !(isIOS && !navigator.standalone));
   const sub = ST.sub || await pushSub(false).catch(()=>null);
   if (!sub) { out.innerHTML = `<div class="card empty muted">No alerts yet. Find a station and tap 🔔.</div>`; return; }
   const rows = await api("alerts/list", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>[]);
@@ -316,6 +364,70 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
   await api("alerts/delete", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({endpoint:ST.sub.endpoint, station:b.dataset.unwatch, fuel:b.dataset.fuel})});
   loadWatch(); });
 
+// ---------- my car ----------
+const fmtDate = d => new Date(d+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+const daysTo = d => Math.round((new Date(d+"T12:00:00") - new Date()) / 864e5);
+function dueBox(label, date, status){
+  if (!date) return `<div><span>${label}</span><b>${esc(status||"–")}</b></div>`;
+  const n = daysTo(date), cls = n < 0 ? "soon" : n <= 30 ? "soon" : "ok";
+  return `<div class="due ${cls}"><span>${label}</span><b>${fmtDate(date)}</b>${n<0?"Overdue":n===0?"Today":`in ${n} days`}</div>`;
+}
+function showCar(){
+  const c = store.get("car", null), out = $("#car-out");
+  document.querySelectorAll("#maps button").forEach(b => b.classList.toggle("on", b.dataset.m === mapsApp()));
+  if (!c) { out.innerHTML = ""; return; }
+  $("#reg").value = store.get("reg", "");
+  const name = [c.year, c.make, c.model].filter(Boolean).join(" ");
+  let fuelNote = "";
+  if (c.kind === "electric") fuelNote = `<div class="note" style="margin-top:12px">This looks like an electric car. PumpRadar covers petrol and diesel for now.</div>`;
+  else if (c.e10_check) fuelNote = `<div class="note" style="margin-top:12px">Built before 2011: check your car can take E10 petrol on GOV.UK. If it can't, switch the fuel to Super petrol (E5).</div>`;
+  out.innerHTML = `<div class="card"><b style="font-size:18px">${esc(name || "Your car")}</b>
+    <div class="small muted">${esc([c.colour, c.fuel_type, c.engine_cc ? c.engine_cc+"cc" : ""].filter(Boolean).join(" · "))}</div>
+    <div class="facts">
+      <div><span>Real-world mpg</span><b>${c.mpg ? "~"+c.mpg : "–"}</b>${esc(c.mpg_how||"enter it on the Nearby tab")}</div>
+      <div><span>Fuel we'll show</span><b>${esc(ST.fuels[c.fuel] || "–")}</b>change it any time</div>
+      ${dueBox("MOT due", c.mot_due, c.mot_status)}
+      ${dueBox("Tax due", c.tax_due, c.tax_status)}
+    </div>${fuelNote}
+    ${c.mot_due ? `<button class="btn ghost block" id="mot-remind" style="margin-top:12px">🔔 Remind me before my MOT</button>` : ""}
+    <button class="linkbtn small" id="car-forget">Forget this car</button></div>`;
+  if (c.mot_due) refreshMotButton();
+}
+async function refreshMotButton(){
+  const b = $("#mot-remind"); if (!b) return;
+  const sub = ST.sub || await pushSub(false).catch(()=>null); if (!sub) return;
+  const r = await api("mot-reminder/get", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>({}));
+  if (r.due) { b.textContent = "✓ We'll remind you 30 and 7 days before"; b.dataset.on = "1"; }
+}
+document.addEventListener("click", async e => {
+  if (e.target.closest("#mot-remind")) {
+    const b = e.target.closest("#mot-remind"), c = store.get("car", {});
+    try {
+      const sub = ST.sub || await pushSub(true); if (!sub) return;
+      if (b.dataset.on) { await api("mot-reminder/delete", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({endpoint:sub.endpoint})});
+        b.dataset.on = ""; b.textContent = "🔔 Remind me before my MOT"; return toast("MOT reminder off"); }
+      await api("mot-reminder", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({subscription:sub, due:c.mot_due, label:[c.make, c.model].filter(Boolean).join(" ")})});
+      b.dataset.on = "1"; b.textContent = "✓ We'll remind you 30 and 7 days before"; toast("MOT reminder set");
+    } catch(err) { toast(err.message) }
+  }
+  if (e.target.closest("#car-forget")) { store.set("car", null); store.set("reg", ""); $("#reg").value = ""; showCar(); }
+  const m = e.target.closest("#maps button"); if (m) { store.set("maps", m.dataset.m); showCar(); toast("Directions will open in " + m.textContent); }
+});
+$("#reg-go").onclick = async () => {
+  const reg = $("#reg").value.trim(); if (reg.replace(/\W/g,"").length < 2) return toast("Enter your number plate");
+  $("#reg-go").disabled = true; $("#reg-go").textContent = "Looking up…";
+  try {
+    const c = await api("vehicle", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({reg})});
+    store.set("car", c); store.set("reg", reg.toUpperCase());
+    if (c.fuel) { $("#fuel").value = c.fuel; store.set("fuel", c.fuel); }
+    if (c.mpg) { $("#mpg").value = c.mpg; store.set("mpg", c.mpg); }
+    showCar(); if (ST.here) findNear(ST.here);
+  } catch(err) { toast(err.message) }
+  $("#reg-go").disabled = false; $("#reg-go").textContent = "Look up my car";
+};
+$("#reg").addEventListener("keydown", e => { if (e.key === "Enter") $("#reg-go").click() });
+
 // ---------- start ----------
 (async () => {
   try {
@@ -325,9 +437,12 @@ document.addEventListener("click", async e => { const b = e.target.closest("[dat
     $("#notlive").classList.toggle("hide", s.stations > 0);
     if (s.prices_at) $("#fresh").textContent = `Live UK prices · updated ${ago(s.prices_at)}`;
   } catch {}
+  if (NATIVE) $("#privacy").href = BASE + "/privacy";
   $("#fuel").value = store.get("fuel", "E10"); $("#litres").value = store.get("litres", 40); $("#mpg").value = store.get("mpg", 45);
   $("#where").value = store.get("where", ""); $("#to").value = store.get("to", "");
-  const m = location.hash.match(/station=([\w-]+)/); if (m) show("watch");
+  const m = location.hash.match(/station=([\w-]+)/); if (m) show("watch"); if (location.hash === "#car") show("car");
+  if (NATIVE && PLUG.FirebaseMessaging) PLUG.FirebaseMessaging.addListener("notificationActionPerformed",
+    ev => { const u = ev?.notification?.data?.url || ""; if (u.includes("#car")) show("car"); else if (u.includes("station=")) show("watch"); });
   pushSub(false).then(() => ST.sub && loadWatch()).catch(()=>{});
 })();
 </script>

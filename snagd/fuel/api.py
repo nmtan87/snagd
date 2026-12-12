@@ -58,7 +58,9 @@ def manifest():
 
 
 @router.get("/icon-{size}.png")
-def icon(size: int):
+def icon(size: str):
+    if not re.fullmatch(r"(maskable-)?\d{3}", size):
+        raise HTTPException(404)
     f = STATIC / f"icon-{size}.png"
     if not f.exists():
         raise HTTPException(404)
@@ -67,10 +69,17 @@ def icon(size: int):
 
 # ---------------- data ----------------
 
+@router.get("/privacy")
+def privacy():
+    return FileResponse(STATIC / "privacy.html", headers={"Cache-Control": "public, max-age=3600"})
+
+
 @router.get("/api/status")
 def status():
+    from . import vehicle
     return {**data.status(data.conn()), "fuels": data.FUELS,
-            "vapid_public_key": os.environ.get("VAPID_PUBLIC_KEY") or None}
+            "vapid_public_key": os.environ.get("VAPID_PUBLIC_KEY") or None,
+            "plate_lookup": vehicle.enabled()}
 
 
 @router.get("/api/near")
@@ -147,7 +156,15 @@ def geocode(q: str):
 
 class Sub(BaseModel):
     endpoint: str = Field(max_length=1000)
-    keys: dict[str, str]
+    keys: dict[str, str] = {}
+
+
+def _check_sub(sub: Sub) -> None:
+    """Browsers send a Web Push subscription; the phone apps send "fcm:<Firebase token>"."""
+    web = sub.endpoint.startswith("https://") and "p256dh" in sub.keys and "auth" in sub.keys
+    app = sub.endpoint.startswith("fcm:") and 20 < len(sub.endpoint) < 600
+    if not (web or app):
+        raise HTTPException(400, "Bad push subscription.")
 
 
 class AlertIn(BaseModel):
@@ -164,16 +181,14 @@ def add_alert(a: AlertIn):
         raise HTTPException(400, "Bad alert type.")
     if not c.execute("SELECT 1 FROM stations WHERE node_id=?", (a.station,)).fetchone():
         raise HTTPException(404, "Station not found.")
-    if not (a.subscription.endpoint.startswith("https://") and "p256dh" in a.subscription.keys
-            and "auth" in a.subscription.keys):
-        raise HTTPException(400, "Bad push subscription.")
+    _check_sub(a.subscription)
     n = c.execute("SELECT COUNT(*) FROM alerts WHERE endpoint=?", (a.subscription.endpoint,)).fetchone()[0]
     if n >= MAX_ALERTS_PER_DEVICE:
         raise HTTPException(400, f"You can watch up to {MAX_ALERTS_PER_DEVICE} stations.")
     c.execute("""INSERT INTO alerts (endpoint,p256dh,auth,node_id,fuel,kind,created) VALUES (?,?,?,?,?,?,?)
                  ON CONFLICT(endpoint,node_id,fuel) DO UPDATE SET kind=excluded.kind, p256dh=excluded.p256dh,
                  auth=excluded.auth""",
-              (a.subscription.endpoint, a.subscription.keys["p256dh"], a.subscription.keys["auth"],
+              (a.subscription.endpoint, a.subscription.keys.get("p256dh", ""), a.subscription.keys.get("auth", ""),
                a.station, _fuel(a.fuel), a.kind, time.time()))
     data.bump(c, [a.station], "watch")
     return {"ok": True}
@@ -373,4 +388,52 @@ def report(r: Report, request: Request):
     data.conn().execute("""INSERT INTO reports (node_id,name,fuel,price,kind,note,lat,lng,ts) VALUES (?,?,?,?,?,?,?,?,?)""",
                         (r.station or None, r.name.strip(), _fuel(r.fuel), r.price, r.kind, r.note.strip(),
                          r.lat, r.lng, time.time()))
+    return {"ok": True}
+
+
+# ---------------- my car: plate lookup + MOT reminder ----------------
+
+class Plate(BaseModel):
+    reg: str = Field(max_length=12)
+
+
+@router.post("/api/vehicle")
+def vehicle_lookup(p: Plate, request: Request):
+    """Plate in, car details out. POST so the plate never sits in a URL or access log; not stored."""
+    from . import vehicle
+    if _limited(request, "vehicle", 20):
+        raise HTTPException(429, "That's a lot of lookups. Try again in an hour.")
+    try:
+        return vehicle.lookup(p.reg)
+    except vehicle.LookupError_ as e:
+        raise HTTPException(e.status, str(e))
+
+
+class MotIn(BaseModel):
+    subscription: Sub
+    due: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    label: str = Field(default="", max_length=40)
+
+
+@router.post("/api/mot-reminder")
+def mot_reminder(m: MotIn):
+    _check_sub(m.subscription)
+    label = re.sub(r"[^\w \-]", "", m.label).strip()
+    data.conn().execute("""INSERT INTO mot_reminders (endpoint,p256dh,auth,due,label,created) VALUES (?,?,?,?,?,?)
+                           ON CONFLICT(endpoint) DO UPDATE SET due=excluded.due, label=excluded.label,
+                           p256dh=excluded.p256dh, auth=excluded.auth, sent30=0, sent7=0""",
+                        (m.subscription.endpoint, m.subscription.keys.get("p256dh", ""),
+                         m.subscription.keys.get("auth", ""), m.due, label or None, time.time()))
+    return {"ok": True}
+
+
+@router.post("/api/mot-reminder/get")
+def mot_reminder_get(e: Endpoint):
+    r = data.conn().execute("SELECT due, label FROM mot_reminders WHERE endpoint=?", (e.endpoint,)).fetchone()
+    return dict(r) if r else {}
+
+
+@router.post("/api/mot-reminder/delete")
+def mot_reminder_delete(e: Endpoint):
+    data.conn().execute("DELETE FROM mot_reminders WHERE endpoint=?", (e.endpoint,))
     return {"ok": True}

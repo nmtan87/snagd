@@ -1,4 +1,4 @@
-"""Pumpwise: ingest, change alerts, worth-the-drive maths, route corridor, API."""
+"""PumpRadar: ingest, change alerts, worth-the-drive maths, route corridor, API."""
 import os, tempfile
 
 os.environ.setdefault("SNAGD_DB", os.path.join(tempfile.mkdtemp(), "snagd.db"))
@@ -103,7 +103,7 @@ def test_api(monkeypatch):
     monkeypatch.setattr(data, "conn", lambda path=None: c)
     monkeypatch.setattr(api, "_route_line", lambda a, b: ([a, (51.4460, -0.1160), b], "road"))
     t = TestClient(app)
-    assert t.get("/fuel/").status_code == 200 and "Pumpwise" in t.get("/fuel/").text
+    assert t.get("/fuel/").status_code == 200 and "PumpRadar" in t.get("/fuel/").text
     assert t.get("/fuel/sw.js").headers["service-worker-allowed"] == "/fuel/"
     assert t.get("/fuel/icon-192.png").status_code == 200
     s = t.get("/fuel/api/status").json()
@@ -147,11 +147,11 @@ def test_own_domain(monkeypatch):
     monkeypatch.setenv("FUEL_HOSTS", "fuel.example, www.fuel.example")
     t = TestClient(app, base_url="https://fuel.example")
     home = t.get("/")
-    assert home.status_code == 200 and "Pumpwise" in home.text                 # fuel app at the root
+    assert home.status_code == 200 and "PumpRadar" in home.text                 # fuel app at the root
     assert t.get("/api/status").json()["fuels"]["E10"] == "Petrol"             # /api/* maps to /fuel/api/*
     assert t.get("/fuel/api/status").status_code == 200                        # absolute /fuel paths still work
     assert t.get("/privacy.html").status_code == 404                           # Snagd pages hidden there
-    assert "Pumpwise" not in TestClient(app).get("/").text                      # app.snagd.uk unchanged
+    assert "PumpRadar" not in TestClient(app).get("/").text                      # app.snagd.uk unchanged
 
 
 def test_daily_history_and_csv(monkeypatch, tmp_path):

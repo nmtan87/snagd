@@ -1,0 +1,27 @@
+{
+  "name": "pumpradar-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PumpRadar iPhone and Android apps (Capacitor shell around the PumpRadar web app)",
+  "scripts": {
+    "build": "node scripts/build-www.mjs",
+    "sync": "npm run build && npx cap sync",
+    "icons": "npx capacitor-assets generate --iconBackgroundColor '#0f4c5c' --splashBackgroundColor '#0f4c5c'",
+    "android": "npm run sync && npx cap open android",
+    "ios": "npm run sync && npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor-firebase/messaging": "^8.7.0",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/geolocation": "^8.2.6",
+    "@capacitor/ios": "^8.7.1",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@capacitor/status-bar": "^8.0.4",
+    "firebase": "^12.19.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.7.1"
+  }
+}

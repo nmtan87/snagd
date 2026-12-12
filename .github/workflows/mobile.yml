@@ -1,0 +1,70 @@
+# Builds the PumpRadar phone apps.
+#  * Android runs on every change to the app: a test APK plus a Play Store bundle (.aab).
+#    The bundle is signed when the ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD /
+#    ANDROID_KEY_PASSWORD secrets are set.
+#  * iOS runs when started by hand (Actions > Mobile apps > Run workflow) because Mac runners
+#    cost 10x the minutes. It checks the app compiles; uploading to the App Store is done in Xcode.
+# Optional secrets: GOOGLE_SERVICES_JSON (Android push), GOOGLE_SERVICE_INFO_PLIST (iOS push),
+# API_BASE (server the apps talk to; default https://app.snagd.uk/fuel).
+name: Mobile apps
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/**", "snagd/fuel/static/**", ".github/workflows/mobile.yml"]
+  workflow_dispatch:
+    inputs:
+      ios:
+        description: "Also build iOS"
+        type: boolean
+        default: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npm run build && npx cap sync android
+        env: { API_BASE: "${{ secrets.API_BASE }}" }
+      - name: Push config
+        env: { GS: "${{ secrets.GOOGLE_SERVICES_JSON }}" }
+        run: if [ -n "$GS" ]; then printf '%s' "$GS" > android/app/google-services.json; fi
+      - name: Keystore
+        env: { KS: "${{ secrets.ANDROID_KEYSTORE_B64 }}" }
+        run: if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/pumpradar.jks"; echo "PR_KEYSTORE=$RUNNER_TEMP/pumpradar.jks" >> "$GITHUB_ENV"; fi
+      - name: Build
+        working-directory: mobile/android
+        env:
+          PR_VERSION_CODE: ${{ github.run_number }}
+          PR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PR_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleDebug bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pumpradar-android
+          path: |
+            mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            mobile/android/app/build/outputs/bundle/release/app-release.aab
+
+  ios:
+    if: github.event_name == 'workflow_dispatch' && inputs.ios
+    runs-on: macos-15
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - run: npm ci
+      - run: npm run build && npx cap sync ios
+        env: { API_BASE: "${{ secrets.API_BASE }}" }
+      - name: Push config
+        env: { GS: "${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}" }
+        run: if [ -n "$GS" ]; then printf '%s' "$GS" > ios/App/App/GoogleService-Info.plist; fi
+      - name: Compile for the simulator
+        working-directory: mobile/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -30

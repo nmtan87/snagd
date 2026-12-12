@@ -729,7 +729,7 @@ async def _val(_, exc):
                         status_code=422)
 
 
-# Pumpwise (fuel prices) lives under /fuel; its poller only runs once Fuel Finder keys are in .env
+# PumpRadar (fuel prices) lives under /fuel; its poller only runs once Fuel Finder keys are in .env
 from .fuel import api as fuel_api, data as fuel_data  # noqa: E402
 app.include_router(fuel_api.router)
 
@@ -743,6 +743,12 @@ async def _fuel_own_domain(request: Request, call_next):
     if hosts and host in hosts and not request.url.path.startswith("/fuel"):
         request.scope["path"] = "/fuel" + (request.url.path if request.url.path != "/" else "/")
     return await call_next(request)
+
+
+# The PumpRadar phone apps load their pages locally and call the API from these origins.
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+app.add_middleware(CORSMiddleware, allow_origins=["capacitor://localhost", "https://localhost", "http://localhost"],
+                   allow_methods=["GET", "POST"], allow_headers=["Content-Type"], max_age=86400)
 
 
 @app.on_event("startup")

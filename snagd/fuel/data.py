@@ -68,6 +68,10 @@ CREATE TABLE IF NOT EXISTS daily (
     open REAL, close REAL, low REAL, high REAL, changes INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, node_id, fuel));
 CREATE INDEX IF NOT EXISTS idx_daily_node ON daily(node_id, fuel, day);
+-- MOT reminders: one per device. Holds the due date and the car's make only, never the plate.
+CREATE TABLE IF NOT EXISTS mot_reminders (
+    endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL DEFAULT '', auth TEXT NOT NULL DEFAULT '',
+    due TEXT NOT NULL, label TEXT, sent30 INTEGER NOT NULL DEFAULT 0, sent7 INTEGER NOT NULL DEFAULT 0, created REAL);
 """
 
 
@@ -320,7 +324,43 @@ def notify_changes(c, changes: list, push=_push) -> int:
 
 
 def _call_push(push, s, payload):
+    """Phone apps register as endpoint "fcm:<token>"; browsers use Web Push."""
+    if s["endpoint"].startswith("fcm:"):
+        if push is _push:
+            from . import fcm
+            return fcm.send(s["endpoint"][4:], payload)
+        return push({"endpoint": s["endpoint"], "keys": {}}, payload)
     return push({"endpoint": s["endpoint"], "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}}, payload)
+
+
+def mot_reminders(c, today: str | None = None, push=_push) -> int:
+    """Nudge drivers 30 and 7 days before their MOT is due. Run once a day or more (idempotent)."""
+    import datetime as dt
+    d0 = dt.date.fromisoformat(today or uk_day())
+    sent = 0
+    for r in c.execute("SELECT * FROM mot_reminders").fetchall():
+        try:
+            days = (dt.date.fromisoformat(r["due"]) - d0).days
+        except ValueError:
+            continue
+        col = "sent7" if days <= 7 else "sent30" if days <= 30 else None
+        if days < 0:
+            c.execute("DELETE FROM mot_reminders WHERE endpoint=?", (r["endpoint"],))
+            continue
+        if not col or r[col]:
+            continue
+        car = r["label"] or "your car"
+        payload = {"title": f"MOT due in {days} day{'s' if days != 1 else ''}",
+                   "body": f"The MOT on {car} runs out on {dt.date.fromisoformat(r['due']):%-d %B}. Book it in.",
+                   "url": "/fuel/#car", "tag": "pumpradar-mot"}
+        code = _call_push(push, r, payload)
+        if code in (404, 410):
+            c.execute("DELETE FROM mot_reminders WHERE endpoint=?", (r["endpoint"],))
+        elif code and code < 300:
+            c.execute(f"UPDATE mot_reminders SET {col}=1{', sent30=1' if col == 'sent7' else ''} WHERE endpoint=?",
+                      (r["endpoint"],))
+            sent += 1
+    return sent
 
 
 # ---------------- background refresh ----------------
@@ -334,6 +374,9 @@ def refresh(client: Client, c=None, push=_push) -> dict:
     out["changes"] = len(changes)
     out["alerts_sent"] = notify_changes(c, changes, push)
     out["archived"] = [p.name for p in archive_finished_days(c)]
+    if meta(c, "mot_day") != uk_day() and time.localtime().tm_hour >= 9:
+        out["mot_sent"] = mot_reminders(c, push=push)
+        meta(c, "mot_day", uk_day())
     return out
 
 
