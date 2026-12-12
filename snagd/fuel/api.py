@@ -220,3 +220,13 @@ def export(key: str = "", day: str = ""):
         f = data.write_daily_csv(data.conn(), day, data.archive_dir())
     return FileResponse(f, media_type="application/gzip", filename=f"fuel-prices-{day}.csv.gz",
                         headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/week")
+def week(station: str, fuel: str = "E10"):
+    return data.week(data.conn(), station, _fuel(fuel))
+
+
+@router.get("/api/weekday")
+def weekday(lat: float, lng: float, fuel: str = "E10", radius: float = 5):
+    return data.best_weekday(data.conn(), lat, lng, _fuel(fuel), max(1, min(radius, 25))) or {"ready": False}

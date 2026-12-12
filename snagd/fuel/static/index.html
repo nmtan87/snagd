@@ -50,6 +50,12 @@ details summary{cursor:pointer;color:var(--brand2);font-weight:600;font-size:14p
 .note{background:#fff8ea;border:1px solid #f4dfb4;border-radius:12px;padding:12px;font-size:14px}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;
 font-size:14px;z-index:9;max-width:90%}
+.weekbox{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.bars{display:flex;align-items:flex-end;gap:6px;height:92px}
+.bars div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:11px;color:var(--muted)}
+.bars i{display:block;width:100%;border-radius:6px 6px 2px 2px;background:#cfe0dc}
+.bars .lo i{background:var(--good)}.bars .today b{color:var(--ink)}
+.insight{background:#eef6f3;border:1px solid #d2e6df}
 footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:var(--muted)}
 </style>
 </head>
@@ -160,9 +166,36 @@ function card(s, opts={}){
       <div class="small muted">Fill-up ${gbp(s.fill_cost)}${s.updated?` · price set ${esc(new Date(s.updated).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}`:""}</div>
       ${verdict}</div></div>
     <div class="acts"><a class="btn small" href="${mapsUrl(s)}" target="_blank" rel="noopener">Directions</a>
-      <button class="btn ghost small" data-watch="${esc(s.id)}">${on?"🔔 Watching":"🔔 Alert me"}</button></div></div>`;
+      <button class="btn ghost small" data-watch="${esc(s.id)}">${on?"🔔 Watching":"🔔 Alert me"}</button>
+      <button class="btn ghost small" data-week="${esc(s.id)}">📈 7 days</button></div>
+    <div class="weekbox hide" id="wk-${esc(s.id)}"></div></div>`;
 }
 document.addEventListener("click", e => {const b=e.target.closest("[data-watch]"); if(b) toggleWatch(b.dataset.watch, b)});
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-week]"); if (!b) return;
+  const box = document.getElementById("wk-" + b.dataset.week); if (!box) return;
+  if (!box.classList.contains("hide")) { box.classList.add("hide"); return; }
+  box.classList.remove("hide"); box.innerHTML = `<div class="small muted">Loading…</div>`;
+  try {
+    const w = await api(`week?station=${encodeURIComponent(b.dataset.week)}&fuel=${prefs().fuel}`);
+    const vals = w.map(d => d.close).filter(v => v != null);
+    if (vals.length < 2) { box.innerHTML = `<div class="small muted">We've only just started recording this pump. A week's history will build up here.</div>`; return; }
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(hi - lo, 0.5);
+    box.innerHTML = `<div class="bars">${w.map((d,i) => d.close == null ? `<div><span>–</span><b>${d.weekday}</b></div>` :
+        `<div class="${d.close===lo?"lo":""} ${i===6?"today":""}"><span>${d.close.toFixed(1)}</span>
+         <i style="height:${18 + 62*(d.close-lo)/span}px"></i><b>${i===6?"Today":d.weekday}</b></div>`).join("")}</div>
+      <div class="small muted" style="margin-top:6px">${hi===lo ? "Price unchanged all week." :
+        `Ranged ${lo.toFixed(1)}p to ${hi.toFixed(1)}p this week. Cheapest: ${w.filter(d=>d.close===lo).map(d=>d.weekday).join(", ")}.`}</div>`;
+  } catch(err) { box.innerHTML = `<div class="small muted">${esc(err.message)}</div>` }
+});
+async function weekdayInsight(p){
+  try {
+    const r = await api(`weekday?lat=${p.lat}&lng=${p.lng}&fuel=${prefs().fuel}&radius=${$("#radius").value}`);
+    if (!r.ready) return "";
+    if (r.spread_p < 0.3) return `<div class="card insight small">📅 Around here, prices barely change by day of the week. Fill up whenever suits you.</div>`;
+    return `<div class="card insight small">📅 Around here, ${esc(prefs().fuel.startsWith("B7")?"diesel":"petrol")} is usually cheapest on <b>${esc(r.best)}</b> and dearest on <b>${esc(r.worst)}</b>, about ${r.spread_p}p a litre apart (${r.stations} stations, last ${Math.round(r.days_recorded/7)} weeks).</div>`;
+  } catch { return "" }
+}
 
 // ---------- nearby ----------
 $("#locate").onclick = () => {
@@ -190,6 +223,7 @@ async function findNear(p){
       ? `<div class="card"><b>Best fill-up: ${esc(best.name)} at ${best.price.toFixed(1)}p</b><div class="small muted">Saves ${gbp(best.saving)} on ${prefs().litres}L vs your nearest (${esc(r.baseline.name)}, ${r.baseline.price.toFixed(1)}p), after the extra driving.</div></div>`
       : `<div class="card"><b>Your nearest is already the best deal.</b><div class="small muted">Nothing cheaper is worth the extra driving.</div></div>`;
     out.innerHTML = head + r.stations.map((s,i) => card(s, {mode:"near", best:i===0, nearest:r.baseline && s.id===r.baseline.id})).join("");
+    const tip = await weekdayInsight(p); if (tip) out.insertAdjacentHTML("afterbegin", tip);
   } catch(e) { out.innerHTML = `<div class="card empty">${esc(e.message)}</div>` }
 }
 

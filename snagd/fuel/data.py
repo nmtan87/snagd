@@ -456,6 +456,61 @@ def on_route(c, line: list, fuel="E10", corridor_mi=1.0, litres=40.0, mpg=45.0, 
     return {"stations": out[:limit], "route_miles": round(seg_start[-1] / MI, 1)}
 
 
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+def week(c, node_id: str, fuel: str, today: str | None = None) -> list:
+    """The last 7 UK days for one pump: [{day, weekday, close, low, high}], oldest first.
+    Days with no record are carried forward from the last known price (prices persist)."""
+    from datetime import date, timedelta
+    end = date.fromisoformat(today or uk_day())
+    start = end - timedelta(days=6)
+    rows = {r["day"]: r for r in c.execute(
+        "SELECT day, close, low, high FROM daily WHERE node_id=? AND fuel=? AND day BETWEEN ? AND ?",
+        (node_id, fuel, start.isoformat(), end.isoformat())).fetchall()}
+    prev = c.execute("SELECT close FROM daily WHERE node_id=? AND fuel=? AND day < ? ORDER BY day DESC LIMIT 1",
+                     (node_id, fuel, start.isoformat())).fetchone()
+    last, out = (prev[0] if prev else None), []
+    for i in range(7):
+        d = start + timedelta(days=i)
+        r = rows.get(d.isoformat())
+        if r:
+            last = r["close"]
+        out.append({"day": d.isoformat(), "weekday": DAYS[d.weekday()][:3],
+                    "close": r["close"] if r else last, "low": r["low"] if r else last,
+                    "high": r["high"] if r else last, "recorded": bool(r)})
+    return out
+
+
+def best_weekday(c, lat, lng, fuel="E10", radius_mi=5.0, weeks=8, min_days=21) -> dict | None:
+    """Which day of the week is usually cheapest around here. Each pump's daily price is
+    compared with that pump's own average over the window, so a cheap supermarket
+    reporting on some days and not others can't skew it. None until there's enough history."""
+    from datetime import date, timedelta
+    since = (date.fromisoformat(uk_day()) - timedelta(weeks=weeks)).isoformat()
+    ids = [r["node_id"] for r in _rows_in_box(c, lat, lng, radius_mi * MI, fuel)
+           if km(lat, lng, r["lat"], r["lng"]) <= radius_mi * MI]
+    if not ids:
+        return None
+    q = ",".join("?" * len(ids))
+    rows = c.execute(f"""SELECT d.day, d.close - a.avg AS dev FROM daily d
+                         JOIN (SELECT node_id, AVG(close) avg FROM daily WHERE fuel=? AND day>=? AND node_id IN ({q})
+                               GROUP BY node_id) a ON a.node_id=d.node_id
+                         WHERE d.fuel=? AND d.day>=? AND d.node_id IN ({q})""",
+                     (fuel, since, *ids, fuel, since, *ids)).fetchall()
+    days = {r["day"] for r in rows}
+    if len(days) < min_days:
+        return {"ready": False, "days_recorded": len(days), "days_needed": min_days}
+    by = {i: [] for i in range(7)}
+    for r in rows:
+        by[date.fromisoformat(r["day"]).weekday()].append(r["dev"])
+    avg = {i: sum(v) / len(v) for i, v in by.items() if v}
+    best, worst = min(avg, key=avg.get), max(avg, key=avg.get)
+    return {"ready": True, "best": DAYS[best], "worst": DAYS[worst],
+            "spread_p": round(avg[worst] - avg[best], 1), "stations": len(ids), "days_recorded": len(days),
+            "by_day": {DAYS[i][:3]: round(v, 2) for i, v in sorted(avg.items())}}
+
+
 def status(c) -> dict:
     first = c.execute("SELECT MIN(day) FROM daily").fetchone()[0]
     return {"stations": c.execute("SELECT COUNT(*) FROM stations").fetchone()[0],

@@ -186,3 +186,41 @@ def test_export_needs_key(monkeypatch, tmp_path):
     assert r.status_code == 200 and r.headers["content-type"] == "application/gzip"
     import gzip
     assert gzip.decompress(r.content).decode().startswith("day,node_id,name")
+
+
+def _history(c, days, price_fn):
+    """Fake `days` of daily rows ending today for near/cheap/far."""
+    from datetime import date, timedelta
+    end = date.fromisoformat(data.uk_day())
+    for i in range(days):
+        d = end - timedelta(days=days - 1 - i)
+        for node, base in (("near", 152.9), ("cheap", 148.9), ("far", 146.9)):
+            p = price_fn(base, d)
+            c.execute("INSERT OR REPLACE INTO daily (day,node_id,fuel,open,close,low,high,changes) VALUES (?,?,?,?,?,?,?,0)",
+                      (d.isoformat(), node, "E10", p, p, p, p))
+
+
+def test_week_carries_forward():
+    from datetime import date, timedelta
+    c = fresh()
+    c.execute("DELETE FROM daily")
+    today = date.fromisoformat(data.uk_day())
+    old = (today - timedelta(days=9)).isoformat()
+    mid = (today - timedelta(days=3)).isoformat()
+    c.execute("INSERT INTO daily VALUES (?,?,?,?,?,?,?,0)", (old, "near", "E10", 150.9, 150.9, 150.9, 150.9))
+    c.execute("INSERT INTO daily VALUES (?,?,?,?,?,?,?,0)", (mid, "near", "E10", 149.9, 148.9, 148.9, 149.9))
+    w = data.week(c, "near", "E10")
+    assert len(w) == 7 and w[-1]["day"] == today.isoformat()
+    assert [d["close"] for d in w] == [150.9, 150.9, 150.9, 148.9, 148.9, 148.9, 148.9]   # carried forward
+    assert [d["recorded"] for d in w].count(True) == 1
+
+
+def test_best_weekday():
+    c = fresh()
+    c.execute("DELETE FROM daily")
+    _history(c, 10, lambda b, d: b)
+    assert data.best_weekday(c, *ME, "E10", 10)["ready"] is False                       # not enough history yet
+    c.execute("DELETE FROM daily")
+    _history(c, 35, lambda b, d: b - (2.0 if d.weekday() == 1 else 0) + (1.0 if d.weekday() == 4 else 0))
+    r = data.best_weekday(c, *ME, "E10", 10)
+    assert r["ready"] and r["best"] == "Tuesday" and r["worst"] == "Friday" and 2.8 <= r["spread_p"] <= 3.2
