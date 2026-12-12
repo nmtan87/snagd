@@ -515,3 +515,53 @@ if __name__ == "__main__":
             traceback.print_exc()
     print(f"\n{passed}/{len(fns)} passed")
     sys.exit(0 if passed == len(fns) else 1)
+
+
+# ---------------- quality rules (Dec 2026) ----------------
+
+def _L(title, price=50.0):
+    from snagd.models import Listing
+    return Listing("depop", title, title, "https://x", price, "GBP", "M", "")
+
+
+def test_fakes_dropped_even_without_exclude():
+    from snagd.matcher import matches
+    from snagd.models import Hunt
+    h = Hunt(name="Canada Goose Parka Black Mens", query="canada goose parka mens", require_all=["canada"], max_price=300)
+    assert not matches(_L("CANADA GOOSE MACMILLAN PARKA – PREMIUM SUPERCLONE"), h)
+    assert not matches(_L("Canada Goose parka 1:1 quality"), h)
+    assert matches(_L("Canada Goose MacMillan Parka mens black"), h)
+
+
+def test_gender_from_hunt():
+    from snagd.matcher import matches
+    from snagd.models import Hunt
+    mens = Hunt(name="Canada Goose Parka Black Mens", query="canada goose parka", require_all=["canada"], max_price=300)
+    assert not matches(_L("Canada Goose Women's Black Hooded Down Parka"), mens)
+    assert not matches(_L("Canada Goose ladies parka"), mens)
+    assert matches(_L("Canada Goose Men's Black Hooded Parka"), mens)
+    assert matches(_L("Canada Goose parka black"), mens)                 # no gender stated: keep
+    womens = Hunt(name="Barbour womens", query="barbour beadnell womens", max_price=100)
+    assert not matches(_L("Barbour Bedale men's wax jacket"), womens)
+    assert matches(_L("Barbour Beadnell women's wax jacket"), womens)
+    anyone = Hunt(name="Nano Puff", query="patagonia nano puff", max_price=60)
+    assert matches(_L("Patagonia Women's Nano Puff Jacket"), anyone)    # hunt didn't say: keep
+
+
+def test_accessories_dropped_from_garment_hunts():
+    from snagd.matcher import matches
+    from snagd.models import Hunt
+    h = Hunt(name="Patagonia Nano Puff Black", query="patagonia nano puff jacket", require_all=["patagonia", "nano", "puff"], max_price=60)
+    assert not matches(_L("Patagonia Nano Puff Mittens NWT"), h)
+    assert matches(_L("Patagonia Nano Puff M black"), h)                 # no garment word, no accessory: keep
+    assert matches(_L("Patagonia Nano Puff jacket with hood and cap"), h)
+    beanie = Hunt(name="Acne Studios Kids Grey Beanie 8 Year", query="acne studios kids beanie", max_price=40)
+    assert matches(_L("Acne Studios kids beanie grey", 30), beanie)          # accessory hunt: keep
+
+
+def test_seed_exclude_word_in_hunt_itself_does_not_block():
+    from snagd.matcher import matches
+    from snagd.models import Hunt
+    h = Hunt(name="Acne Studios Kids Grey Beanie", query="acne studios kids beanie", exclude=["kids", "baby", "dupe"], max_price=40)
+    assert matches(_L("Acne Studios kids beanie", 30), h)
+    assert not matches(_L("Acne Studios baby beanie", 30), h)

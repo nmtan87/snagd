@@ -55,6 +55,45 @@ def size_matches(listing: Listing, sizes: list) -> bool:
     return False
 
 
+# ---- quality rules that apply to every hunt (Dec 2026) ----
+# Words that mark a listing as fake, whatever the hunt says.
+FAKE_WORDS = ["superclone", "super clone", "clone", "replica", "reps", "1:1", "1 1 quality",
+              "fake", "counterfeit", "dupe", "inspired", "unbranded"]
+# Gender words. A hunt that names one gender skips listings that name the other.
+MENS = ["men", "mens", "men's", "male", "man's", "gents", "gent's"]
+WOMENS = ["women", "womens", "women's", "woman's", "ladies", "ladys", "lady's", "female", "wmns"]
+# A hunt for a garment skips accessories (unless the hunt itself asks for one).
+GARMENTS = ["jacket", "coat", "parka", "puffer", "gilet", "vest", "bodywarmer", "fleece", "hoodie",
+            "jumper", "sweater", "cardigan", "shirt", "trousers", "jeans", "shorts", "dress", "skirt",
+            "anorak", "windbreaker", "smock", "blazer", "top", "pullover", "zip up", "zip-up"]
+ACCESSORIES = ["mitten", "mittens", "glove", "gloves", "hat", "hats", "beanie", "cap", "scarf", "socks",
+               "backpack", "keyring", "keychain", "sticker", "stickers", "hanger", "tags only", "label only",
+               "headband", "earmuffs", "balaclava", "snood"]
+
+
+def _hunt_text(hunt: Hunt) -> str:
+    return " ".join([hunt.name or "", hunt.query or ""] + list(hunt.require_all) + list(hunt.also_search))
+
+
+def _any(text: str, words) -> bool:
+    return any(contains_term(text, w) for w in words)
+
+
+def quality_reject(listing: Listing, hunt: Hunt) -> str:
+    """Reason to drop a listing the hunt's own filters let through, or '' to keep it."""
+    title, want = listing.title or "", _hunt_text(hunt)
+    if _any(title, FAKE_WORDS) and not _any(want, FAKE_WORDS):
+        return "fake"
+    if _any(want, MENS) and not _any(want, WOMENS) and _any(title, WOMENS):
+        return "other gender"
+    if _any(want, WOMENS) and not _any(want, MENS) and _any(title, MENS):
+        return "other gender"
+    if _any(want, GARMENTS) and not _any(want, ACCESSORIES):
+        if _any(title, ACCESSORIES) and not _any(title, GARMENTS):   # "...jacket with hood and cap" stays
+            return "accessory"
+    return ""
+
+
 def matches(listing: Listing, hunt: Hunt) -> bool:
     title = listing.title or ""
 
@@ -62,9 +101,14 @@ def matches(listing: Listing, hunt: Hunt) -> bool:
         if word and not contains_term(title, word):
             return False
 
+    want = _hunt_text(hunt)
     for word in hunt.exclude:
-        if word and contains_term(title, word):
+        # an exclude word the hunt itself asks for (e.g. "kids" in "kids beanie") doesn't apply
+        if word and contains_term(title, word) and not contains_term(want, word):
             return False
+
+    if quality_reject(listing, hunt):
+        return False
 
     if listing.price is not None:
         if hunt.max_price is not None and listing.price > hunt.max_price:
