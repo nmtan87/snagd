@@ -729,5 +729,15 @@ async def _val(_, exc):
                         status_code=422)
 
 
+# Pumpwise (fuel prices) lives under /fuel; its poller only runs once Fuel Finder keys are in .env
+from .fuel import api as fuel_api, data as fuel_data  # noqa: E402
+app.include_router(fuel_api.router)
+
+
+@app.on_event("startup")
+def _fuel_poller():
+    fuel_data.start_poller()
+
+
 if WEB.exists():
     app.mount("/", StaticFiles(directory=WEB), name="web")

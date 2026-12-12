@@ -1,0 +1,206 @@
+"""HTTP side of the fuel app, mounted under /fuel by the Snagd web app.
+
+  GET  /fuel/                     the page
+  GET  /fuel/api/near             cheapest real fill-up within X miles
+  GET  /fuel/api/route            cheapest real fill-up along a drive
+  GET  /fuel/api/geocode?q=       postcode or place -> lat/lng (postcodes.io, then OSM Nominatim)
+  POST /fuel/api/alerts           watch a station: push when its price moves
+  POST /fuel/api/alerts/list      this device's watches
+  POST /fuel/api/alerts/delete
+"""
+from __future__ import annotations
+
+import os
+import re
+import time
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from . import data
+
+STATIC = Path(__file__).parent / "static"
+router = APIRouter(prefix="/fuel")
+UA = {"User-Agent": "Snagd-Fuel/1.0 (hello@snagd.uk)", "Accept": "application/json"}
+_geo_cache: dict = {}
+MAX_ALERTS_PER_DEVICE = 10
+
+
+def _fuel(f: str) -> str:
+    if f not in data.FUELS:
+        raise HTTPException(400, "Unknown fuel type.")
+    return f
+
+
+def _http():
+    import requests
+    return requests
+
+
+# ---------------- pages ----------------
+
+@router.get("/")
+def page():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/sw.js")
+def sw():
+    return FileResponse(STATIC / "sw.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/fuel/"})
+
+
+@router.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@router.get("/icon-{size}.png")
+def icon(size: int):
+    f = STATIC / f"icon-{size}.png"
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+# ---------------- data ----------------
+
+@router.get("/api/status")
+def status():
+    return {**data.status(data.conn()), "fuels": data.FUELS,
+            "vapid_public_key": os.environ.get("VAPID_PUBLIC_KEY") or None}
+
+
+@router.get("/api/near")
+def near(lat: float, lng: float, fuel: str = "E10", radius: float = 5, litres: float = 40, mpg: float = 45):
+    return data.nearby(data.conn(), lat, lng, _fuel(fuel), max(0.5, min(radius, 25)),
+                       max(5, min(litres, 150)), max(10, min(mpg, 120)))
+
+
+def _route_line(a, b) -> tuple[list, str]:
+    """Driving route from OSRM's public server; straight line if it's unavailable."""
+    try:
+        url = (f"https://router.project-osrm.org/route/v1/driving/{a[1]},{a[0]};{b[1]},{b[0]}"
+               "?overview=full&geometries=geojson")
+        r = _http().get(url, headers=UA, timeout=15)
+        r.raise_for_status()
+        coords = r.json()["routes"][0]["geometry"]["coordinates"]
+        return [(y, x) for x, y in coords], "road"
+    except Exception:
+        n = 50
+        return [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)], "straight"
+
+
+@router.get("/api/route")
+def route(from_lat: float, from_lng: float, to_lat: float, to_lng: float, fuel: str = "E10",
+          corridor: float = 1.0, litres: float = 40, mpg: float = 45):
+    if data.km(from_lat, from_lng, to_lat, to_lng) > 900:
+        raise HTTPException(400, "That trip is too long.")
+    line, kind = _route_line((from_lat, from_lng), (to_lat, to_lng))
+    res = data.on_route(data.conn(), line, _fuel(fuel), max(0.2, min(corridor, 5)),
+                        max(5, min(litres, 150)), max(10, min(mpg, 120)))
+    step = max(1, len(line) // 150)
+    return {**res, "route": kind, "line": [[round(p[0], 5), round(p[1], 5)] for p in line[::step]]}
+
+
+POSTCODE = re.compile(r"^[A-Z]{1,2}\d[A-Z\d]?\s*(\d[A-Z]{2})?$", re.I)
+
+
+@router.get("/api/geocode")
+def geocode(q: str):
+    q = q.strip()
+    if not 2 <= len(q) <= 80:
+        raise HTTPException(400, "Enter a postcode or place.")
+    key = q.lower()
+    if key in _geo_cache and _geo_cache[key][0] > time.time() - 86400:
+        return _geo_cache[key][1]
+    req, out = _http(), None
+    try:
+        if POSTCODE.match(q):
+            full = " " in q.strip() or len(q.replace(" ", "")) > 4
+            path = "postcodes" if full else "outcodes"
+            r = req.get(f"https://api.postcodes.io/{path}/{q.replace(' ', '')}", headers=UA, timeout=10)
+            if r.ok:
+                d = r.json()["result"]
+                out = {"lat": d["latitude"], "lng": d["longitude"], "label": d.get("postcode") or d.get("outcode")}
+        if out is None:
+            r = req.get("https://nominatim.openstreetmap.org/search", headers=UA, timeout=10,
+                        params={"q": q, "format": "json", "limit": 1, "countrycodes": "gb"})
+            if r.ok and r.json():
+                d = r.json()[0]
+                out = {"lat": float(d["lat"]), "lng": float(d["lon"]), "label": d["display_name"].split(",")[0]}
+    except Exception:
+        raise HTTPException(502, "Couldn't look that up just now. Try a postcode.")
+    if out is None:
+        raise HTTPException(404, "Couldn't find that. Try a postcode.")
+    _geo_cache[key] = (time.time(), out)
+    return out
+
+
+# ---------------- alerts ----------------
+
+class Sub(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    keys: dict[str, str]
+
+
+class AlertIn(BaseModel):
+    subscription: Sub
+    station: str = Field(max_length=100)
+    fuel: str
+    kind: str = "any"          # any | drop | rise
+
+
+@router.post("/api/alerts")
+def add_alert(a: AlertIn):
+    c = data.conn()
+    if a.kind not in ("any", "drop", "rise"):
+        raise HTTPException(400, "Bad alert type.")
+    if not c.execute("SELECT 1 FROM stations WHERE node_id=?", (a.station,)).fetchone():
+        raise HTTPException(404, "Station not found.")
+    if not (a.subscription.endpoint.startswith("https://") and "p256dh" in a.subscription.keys
+            and "auth" in a.subscription.keys):
+        raise HTTPException(400, "Bad push subscription.")
+    n = c.execute("SELECT COUNT(*) FROM alerts WHERE endpoint=?", (a.subscription.endpoint,)).fetchone()[0]
+    if n >= MAX_ALERTS_PER_DEVICE:
+        raise HTTPException(400, f"You can watch up to {MAX_ALERTS_PER_DEVICE} stations.")
+    c.execute("""INSERT INTO alerts (endpoint,p256dh,auth,node_id,fuel,kind,created) VALUES (?,?,?,?,?,?,?)
+                 ON CONFLICT(endpoint,node_id,fuel) DO UPDATE SET kind=excluded.kind, p256dh=excluded.p256dh,
+                 auth=excluded.auth""",
+              (a.subscription.endpoint, a.subscription.keys["p256dh"], a.subscription.keys["auth"],
+               a.station, _fuel(a.fuel), a.kind, time.time()))
+    return {"ok": True}
+
+
+class Endpoint(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
+@router.post("/api/alerts/list")
+def list_alerts(e: Endpoint):
+    rows = data.conn().execute("""SELECT a.node_id, a.fuel, a.kind, s.name, s.brand, s.address, s.lat, s.lng, p.price
+                                  FROM alerts a LEFT JOIN stations s ON s.node_id=a.node_id
+                                  LEFT JOIN prices p ON p.node_id=a.node_id AND p.fuel=a.fuel
+                                  WHERE a.endpoint=? ORDER BY a.created""", (e.endpoint,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+class DelIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    station: str
+    fuel: str
+
+
+@router.post("/api/alerts/delete")
+def del_alert(d: DelIn):
+    data.conn().execute("DELETE FROM alerts WHERE endpoint=? AND node_id=? AND fuel=?", (d.endpoint, d.station, d.fuel))
+    return {"ok": True}
+
+
+@router.get("/api/history")
+def history(station: str, fuel: str = "E10", days: int = 14):
+    rows = data.conn().execute("SELECT old, new, ts FROM changes WHERE node_id=? AND fuel=? AND ts>? ORDER BY ts",
+                               (station, _fuel(fuel), time.time() - max(1, min(days, 90)) * 86400)).fetchall()
+    return [dict(r) for r in rows]

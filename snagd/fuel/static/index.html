@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pumpwise · cheapest fuel near you</title>
+<meta name="description" content="Live UK fuel prices. The cheapest fill-up near you or on your route, with the cost of the detour counted in.">
+<meta name="theme-color" content="#0f4c5c">
+<link rel="manifest" href="/fuel/manifest.webmanifest">
+<link rel="icon" href="/fuel/icon-192.png">
+<link rel="apple-touch-icon" href="/fuel/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pumpwise">
+<style>
+:root{--ink:#14232b;--muted:#5d6b72;--line:#e3e6e4;--paper:#f6f7f4;--card:#fff;--brand:#0f4c5c;--brand2:#0b3946;
+--good:#177245;--goodbg:#e6f4ec;--bad:#a8321e;--badbg:#fbeae6;--amber:#f2a541}
+*{box-sizing:border-box}html,body{margin:0}
+body{font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--paper);
+padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{background:var(--brand);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
+header .row{display:flex;align-items:center;gap:10px;max-width:640px;margin:0 auto}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--amber);display:grid;place-items:center;font-weight:800;color:var(--brand2)}
+header h1{font-size:19px;margin:0;letter-spacing:-.2px}header small{display:block;opacity:.8;font-size:12px}
+main{max-width:640px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+input,select{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:600;border:0;border-radius:10px;
+padding:12px 14px;background:var(--brand);color:#fff;cursor:pointer;text-decoration:none}
+.btn.ghost{background:#eef2f1;color:var(--brand2)}.btn.small{padding:8px 11px;font-size:14px}.btn.block{width:100%}
+.btn:disabled{opacity:.5}
+.row2{display:flex;gap:8px}.row2>*{flex:1}
+.muted{color:var(--muted)}.small{font-size:13px}
+.st{display:flex;gap:12px;align-items:flex-start}
+.price{font-size:26px;font-weight:800;letter-spacing:-.5px;min-width:86px}
+.price small{font-size:13px;font-weight:600;color:var(--muted)}
+.st .b{flex:1;min-width:0}.st .n{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;margin-top:6px}
+.tag.good{background:var(--goodbg);color:var(--good)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.n{background:#eef2f1;color:var(--brand2)}
+.acts{display:flex;gap:8px;margin-top:10px}
+.best{border:2px solid var(--good)}
+nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;
+padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;border:0;background:none;font:inherit;font-size:13px;padding:10px 0 12px;color:var(--muted);cursor:pointer}
+nav button b{display:block;font-size:20px;line-height:1.2}
+nav button.on{color:var(--brand);font-weight:700}
+.hide{display:none}.empty{text-align:center;padding:28px 10px}
+details summary{cursor:pointer;color:var(--brand2);font-weight:600;font-size:14px}
+.note{background:#fff8ea;border:1px solid #f4dfb4;border-radius:12px;padding:12px;font-size:14px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;
+font-size:14px;z-index:9;max-width:90%}
+footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><div class="row"><div class="logo">P</div><div><h1>Pumpwise</h1><small id="fresh">Live UK fuel prices</small></div></div></header>
+
+<main>
+  <div id="notlive" class="note hide">Live prices are being switched on. Check back shortly.</div>
+
+  <div class="card">
+    <div class="grid">
+      <div><label for="fuel">Fuel</label><select id="fuel"></select></div>
+      <div><label for="litres">Filling (L)</label><input id="litres" type="number" inputmode="numeric" min="5" max="150" value="40"></div>
+      <div><label for="mpg">Your mpg</label><input id="mpg" type="number" inputmode="numeric" min="10" max="120" value="45"></div>
+    </div>
+    <p class="small muted" style="margin:8px 0 0">We count the fuel you'd burn getting there and back, so "cheapest" means cheapest for <b>you</b>.</p>
+  </div>
+
+  <!-- Nearby -->
+  <section id="v-near">
+    <div class="card">
+      <button class="btn block" id="locate">📍 Use my location</button>
+      <div class="row2" style="margin-top:10px">
+        <input id="where" placeholder="…or a postcode / town" autocomplete="postal-code">
+        <select id="radius" style="max-width:112px"><option value="2">2 miles</option><option value="5" selected>5 miles</option>
+          <option value="10">10 miles</option><option value="15">15 miles</option></select>
+      </div>
+      <button class="btn ghost block" id="go" style="margin-top:10px">Find fuel</button>
+    </div>
+    <div id="near-out"></div>
+  </section>
+
+  <!-- Route -->
+  <section id="v-route" class="hide">
+    <div class="card">
+      <label for="from">From</label>
+      <div class="row2"><input id="from" placeholder="Postcode or town"><button class="btn ghost small" id="from-me" style="flex:0 0 auto">📍 Me</button></div>
+      <label for="to" style="margin-top:10px">To</label>
+      <input id="to" placeholder="Postcode or town">
+      <label for="corr" style="margin-top:10px">How far off the road you'll go</label>
+      <select id="corr"><option value="0.5">Half a mile</option><option value="1" selected>1 mile</option><option value="2">2 miles</option></select>
+      <button class="btn block" id="route-go" style="margin-top:12px">Cheapest on my route</button>
+    </div>
+    <div id="route-out"></div>
+  </section>
+
+  <!-- Watching -->
+  <section id="v-watch" class="hide">
+    <div class="card">
+      <b>Price alerts</b>
+      <p class="small muted" style="margin:6px 0 0">Tap 🔔 on any station and we'll tell you the moment it cuts or raises its price.</p>
+      <p id="ios-note" class="small hide" style="margin:8px 0 0">On iPhone: tap Share, then <b>Add to Home Screen</b>, and open Pumpwise from there to get alerts.</p>
+    </div>
+    <div id="watch-out"></div>
+  </section>
+</main>
+
+<footer>Prices from the UK Government Fuel Finder scheme (Open Government Licence). Retailers must report changes within 30 minutes. Always check the price at the pump.</footer>
+
+<nav>
+  <button data-v="near" class="on"><b>⛽</b>Nearby</button>
+  <button data-v="route"><b>🛣️</b>Route</button>
+  <button data-v="watch"><b>🔔</b>Alerts</button>
+</nav>
+
+<script>
+const $ = s => document.querySelector(s);
+const ST = {fuels:{}, vapid:null, here:null, from:null, sub:null, watched:new Set()};
+const store = {get(k,d){try{const v=localStorage.getItem("pw_"+k);return v===null?d:JSON.parse(v)}catch{return d}},
+               set(k,v){try{localStorage.setItem("pw_"+k,JSON.stringify(v))}catch{}}};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const gbp = n => (n < 0 ? "-" : "") + "£" + Math.abs(n).toFixed(2);
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3200)}
+async function api(path, opts){const r=await fetch("/fuel/api/"+path,opts);const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.detail||"Something went wrong");return j}
+const prefs = () => ({fuel:$("#fuel").value, litres:+$("#litres").value||40, mpg:+$("#mpg").value||45});
+function ago(ts){if(!ts)return"";const m=Math.round((Date.now()/1000-ts)/60);return m<2?"just now":m<60?m+" min ago":Math.round(m/60)+" h ago"}
+function mapsUrl(s){const d=`${s.lat},${s.lng}`;return isIOS?`https://maps.apple.com/?daddr=${d}&dirflg=d`
+  :`https://www.google.com/maps/dir/?api=1&destination=${d}&travelmode=driving`}
+
+// ---------- tabs ----------
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
+function show(v){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
+  ["near","route","watch"].forEach(x=>$("#v-"+x).classList.toggle("hide",x!==v));if(v==="watch")loadWatch()}
+
+// ---------- prefs ----------
+["fuel","litres","mpg"].forEach(id=>$("#"+id).addEventListener("change",()=>{store.set(id,$("#"+id).value);
+  if(ST.here)findNear(ST.here)}));
+
+// ---------- station card ----------
+function card(s, opts={}){
+  let verdict = "";
+  if (opts.mode === "near") {
+    if (opts.nearest) verdict = `<span class="tag n">Nearest</span>`;
+    else if (s.saving > 0.05) verdict = `<span class="tag good">Worth it: saves ${gbp(s.saving)}</span>`;
+    else verdict = `<span class="tag bad">Not worth the drive (${gbp(-s.saving)} more)</span>`;
+  } else if (opts.mode === "route") {
+    verdict = s.saving_vs_worst > 0.05 ? `<span class="tag good">Saves ${gbp(s.saving_vs_worst)} vs priciest on route</span>` : "";
+  }
+  const where = opts.mode === "route" ? `${s.miles_along} mi along · ${s.off_route_miles} mi off route`
+                                      : `${s.miles} mi away${s.extra_miles>0?` · ${s.extra_miles} extra mi round trip`:""}`;
+  const on = ST.watched.has(s.id + "|" + prefs().fuel);
+  return `<div class="card ${opts.best?"best":""}"><div class="st">
+    <div class="price">${s.price.toFixed(1)}<small>p</small></div>
+    <div class="b"><div class="n">${esc(s.brand && !s.name.toUpperCase().includes(s.brand) ? s.brand+" · " : "")}${esc(s.name)}</div>
+      <div class="small muted">${esc(where)}</div>
+      <div class="small muted">Fill-up ${gbp(s.fill_cost)}${s.updated?` · price set ${esc(new Date(s.updated).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}`:""}</div>
+      ${verdict}</div></div>
+    <div class="acts"><a class="btn small" href="${mapsUrl(s)}" target="_blank" rel="noopener">Directions</a>
+      <button class="btn ghost small" data-watch="${esc(s.id)}">${on?"🔔 Watching":"🔔 Alert me"}</button></div></div>`;
+}
+document.addEventListener("click", e => {const b=e.target.closest("[data-watch]"); if(b) toggleWatch(b.dataset.watch, b)});
+
+// ---------- nearby ----------
+$("#locate").onclick = () => {
+  if (!navigator.geolocation) return toast("Location isn't available. Enter a postcode.");
+  $("#locate").disabled = true; $("#locate").textContent = "Finding you…";
+  navigator.geolocation.getCurrentPosition(p => {
+    $("#locate").disabled = false; $("#locate").textContent = "📍 Use my location";
+    ST.here = {lat:p.coords.latitude, lng:p.coords.longitude, label:"you"}; findNear(ST.here);
+  }, () => { $("#locate").disabled = false; $("#locate").textContent = "📍 Use my location"; toast("Couldn't get your location. Enter a postcode."); },
+  {enableHighAccuracy:false, timeout:10000, maximumAge:300000});
+};
+$("#go").onclick = async () => { const q=$("#where").value.trim(); if(!q) return $("#locate").click();
+  try { const g = await api("geocode?q="+encodeURIComponent(q)); store.set("where", q); ST.here = g; findNear(g);} catch(e){toast(e.message)} };
+$("#where").addEventListener("keydown", e => { if (e.key === "Enter") $("#go").click() });
+$("#radius").onchange = () => ST.here && findNear(ST.here);
+
+async function findNear(p){
+  const out = $("#near-out"); out.innerHTML = `<div class="card empty muted">Checking prices…</div>`;
+  const q = new URLSearchParams({lat:p.lat, lng:p.lng, radius:$("#radius").value, ...prefs()});
+  try {
+    const r = await api("near?"+q);
+    if (!r.stations.length) { out.innerHTML = `<div class="card empty">No ${esc(ST.fuels[prefs().fuel]||"")} prices within ${$("#radius").value} miles. Try a wider radius.</div>`; return; }
+    const best = r.stations[0];
+    const head = r.baseline && best.id !== r.baseline.id
+      ? `<div class="card"><b>Best fill-up: ${esc(best.name)} at ${best.price.toFixed(1)}p</b><div class="small muted">Saves ${gbp(best.saving)} on ${prefs().litres}L vs your nearest (${esc(r.baseline.name)}, ${r.baseline.price.toFixed(1)}p), after the extra driving.</div></div>`
+      : `<div class="card"><b>Your nearest is already the best deal.</b><div class="small muted">Nothing cheaper is worth the extra driving.</div></div>`;
+    out.innerHTML = head + r.stations.map((s,i) => card(s, {mode:"near", best:i===0, nearest:r.baseline && s.id===r.baseline.id})).join("");
+  } catch(e) { out.innerHTML = `<div class="card empty">${esc(e.message)}</div>` }
+}
+
+// ---------- route ----------
+$("#from-me").onclick = () => navigator.geolocation?.getCurrentPosition(p => {
+  ST.from = {lat:p.coords.latitude, lng:p.coords.longitude}; $("#from").value = "My location"; }, () => toast("Couldn't get your location."));
+$("#from").addEventListener("input", () => { ST.from = null });
+$("#route-go").onclick = async () => {
+  const out = $("#route-out");
+  try {
+    const a = ST.from || await api("geocode?q="+encodeURIComponent($("#from").value.trim()));
+    const b = await api("geocode?q="+encodeURIComponent($("#to").value.trim()));
+    store.set("to", $("#to").value.trim());
+    out.innerHTML = `<div class="card empty muted">Planning the route…</div>`;
+    const q = new URLSearchParams({from_lat:a.lat, from_lng:a.lng, to_lat:b.lat, to_lng:b.lng, corridor:$("#corr").value, ...prefs()});
+    const r = await api("route?"+q);
+    if (!r.stations.length) { out.innerHTML = `<div class="card empty">No stations within ${$("#corr").value} mile of the route. Try going further off the road.</div>`; return; }
+    out.innerHTML = `<div class="card"><b>${r.stations.length} stations on your ${r.route_miles}-mile drive</b><div class="small muted">Sorted by what a ${prefs().litres}L fill-up really costs, including the detour.${r.route==="straight"?" (Route service busy: using a straight line.)":""}</div></div>`
+      + r.stations.map((s,i) => card(s, {mode:"route", best:i===0})).join("");
+  } catch(e) { out.innerHTML = `<div class="card empty">${esc(e.message)}</div>` }
+};
+
+// ---------- alerts ----------
+function b64(s){const p="=".repeat((4-s.length%4)%4);const r=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from([...r].map(c=>c.charCodeAt(0)))}
+async function pushSub(ask){
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    if (ask) toast(isIOS ? "On iPhone, add Pumpwise to your Home Screen first (Share → Add to Home Screen)." : "This browser can't do alerts."); return null; }
+  const reg = await navigator.serviceWorker.register("/fuel/sw.js", {scope:"/fuel/"});
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && ask) {
+    if (!ST.vapid) { toast("Alerts aren't switched on yet."); return null; }
+    if (await Notification.requestPermission() !== "granted") { toast("Allow notifications to get price alerts."); return null; }
+    sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64(ST.vapid)});
+  }
+  return ST.sub = sub ? sub.toJSON() : null;
+}
+async function toggleWatch(id, btn){
+  const f = prefs().fuel, key = id + "|" + f;
+  try {
+    const sub = ST.sub || await pushSub(true); if (!sub) return;
+    if (ST.watched.has(key)) {
+      await api("alerts/delete", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({endpoint:sub.endpoint, station:id, fuel:f})});
+      ST.watched.delete(key); if (btn) btn.textContent = "🔔 Alert me"; toast("Alert removed");
+    } else {
+      await api("alerts", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({subscription:sub, station:id, fuel:f, kind:"any"})});
+      ST.watched.add(key); if (btn) btn.textContent = "🔔 Watching"; toast("We'll tell you when this price changes");
+    }
+    if (!$("#v-watch").classList.contains("hide")) loadWatch();
+  } catch(e) { toast(e.message) }
+}
+async function loadWatch(){
+  const out = $("#watch-out"); $("#ios-note").classList.toggle("hide", !(isIOS && !navigator.standalone));
+  const sub = ST.sub || await pushSub(false).catch(()=>null);
+  if (!sub) { out.innerHTML = `<div class="card empty muted">No alerts yet. Find a station and tap 🔔.</div>`; return; }
+  const rows = await api("alerts/list", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>[]);
+  ST.watched = new Set(rows.map(r => r.node_id + "|" + r.fuel));
+  out.innerHTML = rows.length ? rows.map(r => `<div class="card"><div class="st"><div class="price">${r.price?r.price.toFixed(1):"–"}<small>p</small></div>
+      <div class="b"><div class="n">${esc(r.name||"Station")}</div><div class="small muted">${esc(ST.fuels[r.fuel]||r.fuel)} · ${esc(r.address||"")}</div></div></div>
+      <div class="acts"><a class="btn small" href="${mapsUrl(r)}" target="_blank" rel="noopener">Directions</a>
+      <button class="btn ghost small" data-unwatch="${esc(r.node_id)}" data-fuel="${esc(r.fuel)}">Stop alerts</button></div></div>`).join("")
+    : `<div class="card empty muted">No alerts yet. Find a station and tap 🔔.</div>`;
+}
+document.addEventListener("click", async e => { const b = e.target.closest("[data-unwatch]"); if (!b) return;
+  await api("alerts/delete", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({endpoint:ST.sub.endpoint, station:b.dataset.unwatch, fuel:b.dataset.fuel})});
+  loadWatch(); });
+
+// ---------- start ----------
+(async () => {
+  try {
+    const s = await api("status");
+    ST.fuels = s.fuels; ST.vapid = s.vapid_public_key;
+    $("#fuel").innerHTML = Object.entries(s.fuels).map(([k,v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+    $("#notlive").classList.toggle("hide", s.stations > 0);
+    if (s.prices_at) $("#fresh").textContent = `Live UK prices · updated ${ago(s.prices_at)}`;
+  } catch {}
+  $("#fuel").value = store.get("fuel", "E10"); $("#litres").value = store.get("litres", 40); $("#mpg").value = store.get("mpg", 45);
+  $("#where").value = store.get("where", ""); $("#to").value = store.get("to", "");
+  const m = location.hash.match(/station=([\w-]+)/); if (m) show("watch");
+  pushSub(false).then(() => ST.sub && loadWatch()).catch(()=>{});
+})();
+</script>
+</body>
+</html>

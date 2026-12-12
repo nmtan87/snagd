@@ -20,3 +20,4 @@ handtest*.csv
 daily_latest.csv
 __pycache__/
 *.pyc
+fuel.db*

@@ -1,0 +1,141 @@
+"""Pumpwise: ingest, change alerts, worth-the-drive maths, route corridor, API."""
+import os, tempfile
+
+os.environ.setdefault("SNAGD_DB", os.path.join(tempfile.mkdtemp(), "snagd.db"))
+os.environ["FUEL_DB"] = os.path.join(tempfile.mkdtemp(), "fuel.db")
+os.environ.pop("FUEL_CLIENT_ID", None)
+
+from snagd.fuel import data  # noqa: E402
+
+# Clapham-ish. NEAR is ~0.3 mi away, CHEAP ~2.5 mi away and 4p cheaper, FAR ~9 mi away and 6p cheaper.
+ME = (51.4620, -0.1380)
+STATIONS = [
+    {"node_id": "near", "trading_name": "CLAPHAM ROAD SERVICE STATION", "brand_name": "SHELL",
+     "location": {"address_line_1": "1 CLAPHAM ROAD", "city": "LONDON", "postcode": "SW4 1AA", "latitude": 51.4640, "longitude": -0.1340}},
+    {"node_id": "cheap", "trading_name": "TESCO BRIXTON", "brand_name": "TESCO", "is_supermarket_service_station": True,
+     "location": {"address_line_1": "BRIXTON HILL", "city": "LONDON", "postcode": "SW2 1RW", "latitude": 51.4460, "longitude": -0.1150}},
+    {"node_id": "far", "trading_name": "ASDA CROYDON", "brand_name": "ASDA",
+     "location": {"address_line_1": "PURLEY WAY", "city": "CROYDON", "postcode": "CR0 4XL", "latitude": 51.3700, "longitude": -0.1100}},
+    {"node_id": "closed", "trading_name": "SHUT", "brand_name": "BP", "temporary_closure": True,
+     "location": {"latitude": 51.4625, "longitude": -0.1375}},
+    {"node_id": "bad", "trading_name": "NOWHERE", "location": {"latitude": 0, "longitude": 0}},
+]
+
+
+def prices(near=152.9, cheap=148.9, far=146.9):
+    p = lambda v: [{"fuel_type": "E10", "price": v, "price_change_effective_timestamp": "2026-12-12T08:00:00Z"},
+                   {"fuel_type": "B7_STANDARD", "price": v + 6}]
+    return [{"node_id": "near", "fuel_prices": p(near)}, {"node_id": "cheap", "fuel_prices": p(cheap)},
+            {"node_id": "far", "fuel_prices": p(far)}, {"node_id": "closed", "fuel_prices": p(120.0)}]
+
+
+def fresh():
+    c = data.conn(os.path.join(tempfile.mkdtemp(), "f.db"))
+    data.store_stations(c, STATIONS)
+    data.store_prices(c, prices())
+    return c
+
+
+def test_ingest_skips_bad_coords_and_marks_closed():
+    c = fresh()
+    assert c.execute("SELECT COUNT(*) FROM stations").fetchone()[0] == 4
+    assert c.execute("SELECT closed FROM stations WHERE node_id='closed'").fetchone()[0] == 1
+    assert c.execute("SELECT name, brand FROM stations WHERE node_id='cheap'").fetchone()[:] == ("Tesco Brixton", "TESCO")
+
+
+def test_price_units_and_junk():
+    c = fresh()
+    data.store_prices(c, [{"node_id": "near", "fuel_prices": [{"fuel_type": "E10", "price": 1.499},
+                                                                {"fuel_type": "E5", "price": 9.99 * 100 * 10}]}])
+    assert c.execute("SELECT price FROM prices WHERE node_id='near' AND fuel='E10'").fetchone()[0] == 149.9
+    assert not c.execute("SELECT 1 FROM prices WHERE node_id='near' AND fuel='E5'").fetchone()
+
+
+def test_worth_the_drive():
+    c = fresh()
+    r = data.nearby(c, *ME, fuel="E10", radius_mi=5, litres=40, mpg=45)
+    ids = [s["id"] for s in r["stations"]]
+    assert r["baseline"]["id"] == "near" and "closed" not in ids and "far" not in ids    # far is outside 5 mi
+    cheap = next(s for s in r["stations"] if s["id"] == "cheap")
+    assert ids[0] == "cheap" and cheap["saving"] > 0                                    # 4p x 40L beats ~5 mi of driving
+    # filling only 10 litres, the same detour isn't worth it
+    r10 = data.nearby(c, *ME, fuel="E10", radius_mi=5, litres=10, mpg=45)
+    assert r10["stations"][0]["id"] == "near"
+    assert next(s for s in r10["stations"] if s["id"] == "cheap")["saving"] < 0
+
+
+def test_route_corridor():
+    c = fresh()
+    line = [(51.4620, -0.1380), (51.4460, -0.1160), (51.4000, -0.1120), (51.3600, -0.1100)]   # Clapham -> Croydon
+    r = data.on_route(c, line, fuel="E10", corridor_mi=1.0, litres=40, mpg=45)
+    ids = [s["id"] for s in r["stations"]]
+    assert set(ids) == {"near", "cheap", "far"} and ids[0] == "far"                     # cheapest, right on the road
+    assert r["stations"][0]["saving_vs_worst"] > 0 and r["route_miles"] > 5
+    tight = data.on_route(c, [(51.47, -0.30), (51.40, -0.30)], fuel="E10", corridor_mi=0.5)
+    assert tight["stations"] == []
+
+
+def test_change_alerts():
+    c = fresh()
+    sub = ("https://push.example/abc", "p", "a")
+    for node, kind in (("near", "any"), ("cheap", "rise"), ("far", "drop")):
+        c.execute("INSERT INTO alerts (endpoint,p256dh,auth,node_id,fuel,kind,created) VALUES (?,?,?,?,?,?,0)", (*sub, node, "E10", kind))
+    c.execute("INSERT INTO alerts (endpoint,p256dh,auth,node_id,fuel,kind,created) VALUES ('https://gone','p','a','near','E10','any',0)")
+    sent = []
+    def push(s, payload):
+        sent.append((s["endpoint"], payload["title"], payload["body"]))
+        return 410 if s["endpoint"] == "https://gone" else 201
+    changes = data.store_prices(c, prices(near=149.9, cheap=146.9, far=146.9))   # near -3p, cheap -2p, far unchanged
+    assert sorted((n, round(o - nw, 1)) for n, f, o, nw in changes if f == "E10") == [("cheap", 2.0), ("near", 3.0)]
+    n = data.notify_changes(c, changes, push)
+    titles = [t for e, t, b in sent if e == sub[0]]
+    assert n == 1 and titles == ["⬇️ Petrol down 3.0p"]                      # 'rise' watcher on cheap not pinged
+    assert "Clapham Road Service Station: now 149.9p (was 152.9p)" in [b for e, t, b in sent][0]
+    assert not c.execute("SELECT 1 FROM alerts WHERE endpoint='https://gone'").fetchone()   # dead device pruned
+    assert data.store_prices(c, prices(near=149.9, cheap=146.9, far=146.9)) == []          # no change, no alert
+
+
+def test_api(monkeypatch):
+    from fastapi.testclient import TestClient
+    from snagd.webapi import app
+    from snagd.fuel import api
+    c = fresh()
+    monkeypatch.setattr(data, "conn", lambda path=None: c)
+    monkeypatch.setattr(api, "_route_line", lambda a, b: ([a, (51.4460, -0.1160), b], "road"))
+    t = TestClient(app)
+    assert t.get("/fuel/").status_code == 200 and "Pumpwise" in t.get("/fuel/").text
+    assert t.get("/fuel/sw.js").headers["service-worker-allowed"] == "/fuel/"
+    assert t.get("/fuel/icon-192.png").status_code == 200
+    s = t.get("/fuel/api/status").json()
+    assert s["stations"] == 4 and "B7_STANDARD" in s["fuels"]
+    r = t.get("/fuel/api/near", params={"lat": ME[0], "lng": ME[1], "fuel": "B7_STANDARD"}).json()
+    assert r["stations"][0]["id"] == "cheap" and r["stations"][0]["price"] == 154.9
+    assert t.get("/fuel/api/near", params={"lat": 1, "lng": 1, "fuel": "XX"}).status_code == 400
+    rt = t.get("/fuel/api/route", params={"from_lat": ME[0], "from_lng": ME[1], "to_lat": 51.37, "to_lng": -0.11}).json()
+    assert rt["stations"][0]["id"] == "far" and rt["route"] == "road"
+    sub = {"endpoint": "https://push.example/dev1", "keys": {"p256dh": "k", "auth": "a"}}
+    assert t.post("/fuel/api/alerts", json={"subscription": sub, "station": "near", "fuel": "E10"}).json() == {"ok": True}
+    assert t.post("/fuel/api/alerts", json={"subscription": sub, "station": "nope", "fuel": "E10"}).status_code == 404
+    lst = t.post("/fuel/api/alerts/list", json={"endpoint": sub["endpoint"]}).json()
+    assert len(lst) == 1 and lst[0]["price"] == 152.9
+    t.post("/fuel/api/alerts/delete", json={"endpoint": sub["endpoint"], "station": "near", "fuel": "E10"})
+    assert t.post("/fuel/api/alerts/list", json={"endpoint": sub["endpoint"]}).json() == []
+    assert t.get("/").status_code == 200                                               # Snagd itself unaffected
+
+
+def test_client_pages_until_404(monkeypatch):
+    class R:
+        def __init__(self, code, body): self.status_code, self._b = code, body
+        def json(self): return self._b
+        def raise_for_status(self):
+            if self.status_code >= 400: raise RuntimeError(self.status_code)
+    class S:
+        headers = {}
+        calls = []
+        def post(self, url, **k): return R(200, {"success": True, "data": {"access_token": "t", "expires_in": 3600}})
+        def get(self, url, params=None, headers=None, timeout=None):
+            self.calls.append(params["batch-number"]); assert headers["Authorization"] == "Bearer t"
+            return R(200, [{"node_id": str(params["batch-number"])}]) if params["batch-number"] < 3 else R(404, {})
+    monkeypatch.setattr(data.time, "sleep", lambda s: None)
+    cl = data.Client("id", "secret", session=S())
+    assert [r["node_id"] for r in cl.all("pfs")] == ["1", "2"]
