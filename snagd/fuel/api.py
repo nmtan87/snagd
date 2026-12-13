@@ -576,8 +576,8 @@ def robots():
 # ---------------- dashboard ----------------
 
 @router.get("/api/dashboard")
-def dashboard(lat: float | None = None, lng: float | None = None, radius: float = 5):
-    return data.averages(data.conn(), lat, lng, max(1, min(radius, 15)))
+def dashboard(lat: float | None = None, lng: float | None = None, radius: float = 1):
+    return data.averages(data.conn(), lat, lng, max(0.5, min(radius, 15)))
 
 
 class Favs(BaseModel):

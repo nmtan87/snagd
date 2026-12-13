@@ -610,7 +610,7 @@ def _day_avg(c, day: str, fuel: str):
     return round(r[0], 1) if r and r[1] > 50 else None
 
 
-def averages(c, lat=None, lng=None, radius_mi=5.0) -> dict:
+def averages(c, lat=None, lng=None, radius_mi=1.0) -> dict:
     """National average now (with change vs yesterday and last week) and, given a position, the local picture."""
     import datetime as _dt
     today = _dt.date.fromisoformat(uk_day())
@@ -628,6 +628,12 @@ def averages(c, lat=None, lng=None, radius_mi=5.0) -> dict:
         out["national"][f] = {"avg": avg, "n": r[1], "vs_yesterday": round(avg - y, 1) if y else None,
                               "vs_week": round(avg - w, 1) if w else None}
     if lat is not None and lng is not None:
+        # start tight (1 mile in town) and widen only until there are at least 3 forecourts to average
+        for r_ in [radius_mi] + [x for x in (2.0, 3.0, 5.0, 10.0) if x > radius_mi]:
+            n = sum(1 for r in _rows_in_box(c, lat, lng, r_ * MI, "E10") if km(lat, lng, r["lat"], r["lng"]) <= r_ * MI)
+            if n >= 3:
+                break
+        radius_mi = r_
         loc = {"radius_mi": radius_mi, "fuels": {}, "area": None}
         nearest = None
         for f in DASH_FUELS:

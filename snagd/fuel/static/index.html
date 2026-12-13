@@ -511,7 +511,7 @@ function move(d, unit="p"){
 const FN = {E10:"Petrol", B7_STANDARD:"Diesel"};
 async function loadDash(){
   const pos = ST.here || store.get("lastpos", null);
-  const qs = pos ? "?" + new URLSearchParams({lat:pos.lat, lng:pos.lng, radius:5}) : "";
+  const qs = pos ? "?" + new URLSearchParams({lat:pos.lat, lng:pos.lng, radius:1}) : "";
   let d; try { d = await api("dashboard" + qs); } catch(e) { $("#dash-nat").innerHTML = `<b>UK average today</b><div class="small muted">${esc(e.message)}</div>`; return; }
   const nat = Object.entries(d.national).map(([f, v]) => `<div><span>${FN[f]}</span><b>${v.avg.toFixed(1)}p</b>
       ${v.vs_yesterday !== null ? move(v.vs_yesterday)+" vs yesterday" : `<span class="muted">${v.n.toLocaleString()} forecourts</span>`}
@@ -526,7 +526,7 @@ async function loadDash(){
         ${v.vs_national !== null ? (v.vs_national <= 0 ? `<span style="color:var(--good)">${Math.abs(v.vs_national).toFixed(1)}p below UK avg</span>` : `<span style="color:var(--bad)">${v.vs_national.toFixed(1)}p above UK avg</span>`) : ""}</div>`).join("");
     const f = L.fuels[prefs().fuel] || L.fuels.E10 || Object.values(L.fuels)[0];
     const c = f && f.cheapest;
-    $("#dash-local").innerHTML = `<b>Around ${esc(L.area || (pos && pos.label) || "you")}</b> <span class="small muted">within ${L.radius_mi} miles</span>
+    $("#dash-local").innerHTML = `<b>Around ${esc(L.area || (pos && pos.label) || "you")}</b> <span class="small muted">within ${L.radius_mi} mile${L.radius_mi === 1 ? "" : "s"}</span>
       <div class="facts">${rows}</div>
       ${c ? `<div class="small" style="margin-top:10px">Cheapest nearby: <b>${esc(c.name)}</b> at <b>${c.price.toFixed(1)}p</b>
         <a href="${mapsUrl(c)}" target="_blank" rel="noopener" data-dir="${esc(c.id)}">Directions</a></div>` : ""}

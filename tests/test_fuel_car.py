@@ -239,8 +239,9 @@ def test_dashboard_and_favourites(monkeypatch):
               (yday, "near", "E10", 154.9, 154.9, 154.9, 154.9))
     d = t.get("/fuel/api/dashboard?lat=51.4625&lng=-0.138").json()
     assert d["national"]["E10"]["avg"] == round((152.9 + 148.9 + 146.9) / 3, 1)
+    assert d["local"]["radius_mi"] == 10.0          # only 2 forecourts within 5 miles here, so it widened
     loc = d["local"]["fuels"]["E10"]
-    assert loc["n"] == 2 and loc["cheapest"]["id"] == "cheap" and d["local"]["area"] == "SW4"
+    assert loc["n"] == 3 and loc["cheapest"]["id"] == "far" and d["local"]["area"] == "SW4"
     f = t.post("/fuel/api/favourites", json={"ids": ["near", "nope"], "fuel": "E10"}).json()["stations"]
     assert len(f) == 1 and f[0]["price"] == 152.9 and f[0]["vs_yesterday"] == -2.0
     assert "local" in t.get("/fuel/api/dashboard").json() and t.get("/fuel/api/dashboard").json()["local"] is None
