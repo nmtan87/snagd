@@ -80,6 +80,36 @@ font:700 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;co
 .me{width:16px;height:16px;border-radius:50%;background:#2a7de1;border:3px solid #fff;box-shadow:0 0 0 2px rgba(42,125,225,.35)}
 .maplibregl-popup-content{border-radius:12px;padding:12px 14px;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:var(--muted)}
+/* ---------- desktop: wider layout, menu in the header, list and map side by side ---------- */
+@media (min-width: 980px){
+  body{padding-bottom:0}
+  header{padding:14px 24px;position:sticky;top:0;z-index:6}
+  header .row{max-width:1240px}
+  main{max-width:1240px;padding:20px 24px}
+  nav{position:fixed;top:0;bottom:auto;left:auto;right:max(24px, calc((100vw - 1240px) / 2 + 24px));height:62px;
+      background:none;border:0;padding:0;z-index:7;align-items:center;gap:4px}
+  nav button{flex:none;color:rgba(255,255,255,.75);font-size:15px;padding:8px 12px;border-radius:10px}
+  nav button b{display:inline;font-size:16px;margin-right:6px}
+  nav button.on{color:#fff;background:rgba(255,255,255,.14)}
+  nav button:hover{color:#fff}
+  .toast{bottom:28px}
+  #v-near:not(.hide){display:grid;grid-template-columns:minmax(380px,440px) 1fr;column-gap:20px;align-items:start}
+  #v-near>.card:first-child{grid-column:1}
+  #v-near #near-view{display:none}
+  #v-near #near-map{display:block;grid-column:2;grid-row:1 / span 4;position:sticky;top:84px;margin:0}
+  #v-near #map{height:calc(100vh - 108px)}
+  #v-near #near-out{grid-column:1}
+  #v-near #near-out>.card{display:block}
+  #v-home{grid-template-columns:repeat(3,1fr);gap:16px;align-items:start}
+  #v-home:not(.hide){display:grid}
+  #v-home .card{margin:0}
+  #v-route:not(.hide),#v-car:not(.hide){display:grid;grid-template-columns:minmax(360px,440px) 1fr;column-gap:20px;align-items:start}
+  #v-route>.card:first-child,#v-car>.card{grid-column:1}
+  #route-out{grid-column:2;grid-row:1 / span 6}
+  #car-out{grid-column:2;grid-row:1 / span 3}
+  #v-watch{max-width:760px}
+  .grid{max-width:none}
+}
 </style>
 </head>
 <body>
@@ -332,7 +362,7 @@ async function findNear(p){
       : `<div class="card"><b>Your nearest is already the best deal.</b><div class="small muted">Nothing cheaper is worth the extra driving.</div></div>`;
     out.innerHTML = head + r.stations.map((s,i) => card(s, {mode:"near", best:i===0, nearest:r.baseline && s.id===r.baseline.id})).join("");
     ST.near = {p, r}; $("#near-view").classList.remove("hide");
-    if (store.get("nearview", "list") === "map") showNearView("map");
+    if (WIDE.matches) renderMap(); else if (store.get("nearview", "list") === "map") showNearView("map");
     const tip = await weekdayInsight(p); if (tip) out.insertAdjacentHTML("afterbegin", tip);
   } catch(e) { out.innerHTML = `<div class="card empty">${esc(e.message)}</div>` }
 }
@@ -374,7 +404,7 @@ const BRAND_COLOURS = {SHELL:"#f7d117", BP:"#009b3a", ESSO:"#e2231a", TEXACO:"#e
   "SAINSBURY'S":"#f06c00", ASDA:"#78be20", MORRISONS:"#00563f", JET:"#ffcc00", GULF:"#f68b1f", MURCO:"#d71920", ESSAR:"#003da5",
   APPLEGREEN:"#39b54a", MAXOL:"#0067b1", HARVEST:"#7a9a01"};
 const brandColour = b => { b = (b||"").toUpperCase(); for (const k in BRAND_COLOURS) if (b.includes(k)) return BRAND_COLOURS[k]; return "#8a9a9f"; };
-let MAP = null, MARKERS = [], mapLibP = null, mapMovedByUser = false;
+let MAP = null, MARKERS = [], MK = {}, mapLibP = null, mapMovedByUser = false;
 function loadMapLib(){
   if (window.maplibregl) return Promise.resolve();
   return mapLibP ||= new Promise((ok, no) => {
@@ -394,7 +424,7 @@ async function renderMap(){
     MAP.on("moveend", () => { if (mapMovedByUser) $("#map-here").classList.remove("hide"); });
   }
   MAP.resize();
-  MARKERS.forEach(m => m.remove()); MARKERS = [];
+  MARKERS.forEach(m => m.remove()); MARKERS = []; MK = {};
   const prices = r.stations.map(s => s.price), lo = Math.min(...prices), hi = Math.max(...prices);
   const band = x => hi - lo < 0.5 ? "g" : (x - lo) / (hi - lo) < 0.34 ? "g" : (x - lo) / (hi - lo) < 0.67 ? "a" : "r";
   const me = document.createElement("div"); me.className = "me";
@@ -410,13 +440,17 @@ async function renderMap(){
       <div class="small">${s.saving > 0.05 ? `<span style="color:var(--good)">Worth it: saves ${gbp(s.saving)}</span>` : (s.id === (r.baseline||{}).id ? "Your nearest" : `<span style="color:var(--bad)">Not worth the drive</span>`)}</div>
       <div style="margin-top:8px;display:flex;gap:6px"><a class="btn small" href="${mapsUrl(s)}" target="_blank" rel="noopener" data-dir="${esc(s.id)}">Directions</a>
       <button class="btn ghost small" data-fav="${esc(s.id)}">${favs().includes(s.id) ? "★ Saved" : "☆ Save"}</button></div>`);
-    MARKERS.push(new maplibregl.Marker({element: el}).setLngLat([s.lng, s.lat]).setPopup(pop).addTo(MAP));
+    const mk = new maplibregl.Marker({element: el}).setLngLat([s.lng, s.lat]).setPopup(pop).addTo(MAP);
+    MARKERS.push(mk); MK[s.id] = mk;
     bounds.extend([s.lng, s.lat]);
   });
   mapMovedByUser = false; $("#map-here").classList.add("hide");
   MAP.fitBounds(bounds, {padding:50, maxZoom:15, duration:0});
 }
+const WIDE = matchMedia("(min-width: 980px)");
+WIDE.addEventListener?.("change", () => { if (WIDE.matches && ST.near) renderMap(); });
 function showNearView(v){
+  if (WIDE.matches) { renderMap(); return; }          // desktop always shows list and map together
   store.set("nearview", v);
   document.querySelectorAll("#near-view button").forEach(b => b.classList.toggle("on", b.dataset.nv === v));
   $("#near-map").classList.toggle("hide", v !== "map");
@@ -424,6 +458,14 @@ function showNearView(v){
   if (v === "map") renderMap();
 }
 document.querySelectorAll("#near-view button").forEach(b => b.onclick = () => showNearView(b.dataset.nv));
+// desktop: clicking a forecourt in the list shows it on the map
+$("#near-out").addEventListener("click", e => {
+  if (!WIDE.matches || !MAP || e.target.closest("a,button")) return;
+  const btn = e.target.closest(".card")?.querySelector("[data-fav]"); const mk = btn && MK[btn.dataset.fav];
+  if (!mk) return;
+  MARKERS.forEach(m => m.getPopup()?.isOpen() && m.togglePopup());
+  MAP.easeTo({center: mk.getLngLat(), zoom: Math.max(MAP.getZoom(), 14)}); mk.togglePopup();
+});
 $("#map-here").onclick = () => { const c = MAP.getCenter(); ST.here = {lat:c.lat, lng:c.lng, label:"map"}; findNear(ST.here); };
 
 // ---------- route ----------
@@ -592,7 +634,7 @@ async function loadDash(){
       <button class="btn block" id="dash-locate">📍 Use my location</button>`;
   } else {
     const rows = Object.entries(L.fuels).map(([f, v]) => `<div><span>${FN[f]} · ${v.n} forecourts</span><b>${v.avg.toFixed(1)}p</b>
-        ${v.vs_national !== null ? (v.vs_national <= 0 ? `<span style="color:var(--good)">${Math.abs(v.vs_national).toFixed(1)}p below UK avg</span>` : `<span style="color:var(--bad)">${v.vs_national.toFixed(1)}p above UK avg</span>`) : ""}</div>`).join("");
+        ${v.vs_national !== null ? (Math.abs(v.vs_national) < 0.05 ? `<span class="muted">same as UK avg</span>` : v.vs_national < 0 ? `<span style="color:var(--good)">${Math.abs(v.vs_national).toFixed(1)}p below UK avg</span>` : `<span style="color:var(--bad)">${v.vs_national.toFixed(1)}p above UK avg</span>`) : ""}</div>`).join("");
     const f = L.fuels[prefs().fuel] || L.fuels.E10 || Object.values(L.fuels)[0];
     const c = f && f.cheapest;
     $("#dash-local").innerHTML = `<b>Around ${esc(L.area || (pos && pos.label) || "you")}</b> <span class="small muted">within ${L.radius_mi} mile${L.radius_mi === 1 ? "" : "s"}</span>
