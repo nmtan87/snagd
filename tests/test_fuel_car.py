@@ -153,3 +153,29 @@ def test_cors_for_phone_apps_and_privacy(monkeypatch):
     r = t.options("/fuel/api/near", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"})
     assert "access-control-allow-origin" not in r.headers
     assert "number plate" in t.get("/fuel/privacy").text
+
+
+def test_town_pages(monkeypatch):
+    t, c = _client(monkeypatch)
+    from tests.test_fuel import STATIONS, prices
+    from snagd.fuel import pages
+    extra = [{"node_id": f"cr{i}", "trading_name": f"CROYDON {i}", "brand_name": "BP",
+              "location": {"address_line_1": "HIGH ST", "city": "CROYDON", "postcode": "CR0 1AA",
+                           "latitude": 51.372 + i / 1000, "longitude": -0.10}} for i in range(2)]
+    data.store_stations(c, STATIONS + extra)
+    data.store_prices(c, prices() + [{"node_id": "cr0", "fuel_prices": [{"fuel_type": "E10", "price": 144.9}]}])
+    pages._cache.clear()
+    pl = pages.places(c)
+    assert "clapham-sw4" in pl and "brixton-sw2" in pl and "croydon" in pl
+    r = t.get("/fuel/petrol-prices/croydon")
+    assert r.status_code == 200 and "Cheapest petrol and diesel in Croydon" in r.text and "144.9p" in r.text
+    assert 'rel="canonical" href="https://fillscout.co.uk/petrol-prices/croydon"' in r.text
+    assert "Clapham (SW4)" in t.get("/fuel/petrol-prices/").text
+    assert t.get("/fuel/petrol-prices/nowhere").status_code == 404
+    assert t.get("/fuel/petrol-prices", follow_redirects=False).headers["location"] == "petrol-prices/"
+    sm = t.get("/fuel/sitemap.xml").text
+    assert "https://fillscout.co.uk/petrol-prices/clapham-sw4" in sm
+    assert "Sitemap: https://fillscout.co.uk/sitemap.xml" in t.get("/fuel/robots.txt").text
+    monkeypatch.setenv("FUEL_HOSTS", "fillscout.co.uk")
+    assert "Croydon" in t.get("/petrol-prices/croydon", headers={"host": "fillscout.co.uk"}).text
+    assert "Sitemap" in t.get("/robots.txt", headers={"host": "fillscout.co.uk"}).text

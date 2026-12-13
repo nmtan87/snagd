@@ -144,7 +144,7 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
   </section>
 </main>
 
-<footer><a id="privacy" href="privacy" style="color:inherit">Privacy</a> · Prices from the UK Government Fuel Finder scheme (Open Government Licence). Retailers must report changes within 30 minutes. Always check the price at the pump. We count anonymous views and taps per station to show forecourts how many drivers see them; we never store who you are or where you are.</footer>
+<footer><a id="towns" href="petrol-prices/" style="color:inherit">Prices by town</a> · <a id="privacy" href="privacy" style="color:inherit">Privacy</a> · Prices from the UK Government Fuel Finder scheme (Open Government Licence). Retailers must report changes within 30 minutes. Always check the price at the pump. We count anonymous views and taps per station to show forecourts how many drivers see them; we never store who you are or where you are.</footer>
 
 <nav>
   <button data-v="near" class="on"><b>⛽</b>Nearby</button>
@@ -437,7 +437,7 @@ $("#reg").addEventListener("keydown", e => { if (e.key === "Enter") $("#reg-go")
     $("#notlive").classList.toggle("hide", s.stations > 0);
     if (s.prices_at) $("#fresh").textContent = `Live UK prices · updated ${ago(s.prices_at)}`;
   } catch {}
-  if (NATIVE) $("#privacy").href = BASE + "/privacy";
+  if (NATIVE) { $("#privacy").href = BASE + "/privacy"; $("#towns").href = BASE + "/petrol-prices/"; }
   $("#fuel").value = store.get("fuel", "E10"); $("#litres").value = store.get("litres", 40); $("#mpg").value = store.get("mpg", 45);
   $("#where").value = store.get("where", ""); $("#to").value = store.get("to", "");
   const m = location.hash.match(/station=([\w-]+)/); if (m) show("watch"); if (location.hash === "#car") show("car");

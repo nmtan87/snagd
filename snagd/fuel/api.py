@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from . import data
@@ -437,3 +437,38 @@ def mot_reminder_get(e: Endpoint):
 def mot_reminder_delete(e: Endpoint):
     data.conn().execute("DELETE FROM mot_reminders WHERE endpoint=?", (e.endpoint,))
     return {"ok": True}
+
+
+# ---------------- town pages + SEO ----------------
+
+@router.get("/petrol-prices")
+def prices_index_noslash():
+    return RedirectResponse("petrol-prices/", status_code=301)
+
+
+@router.get("/petrol-prices/", response_class=HTMLResponse)
+def prices_index():
+    from . import pages
+    return HTMLResponse(pages.render_index(data.conn()), headers={"Cache-Control": "public, max-age=900"})
+
+
+@router.get("/petrol-prices/{slug}", response_class=HTMLResponse)
+def prices_place(slug: str):
+    from . import pages
+    page = pages.render_place(data.conn(), slug.lower())
+    if page is None:
+        raise HTTPException(404, "We don't have a page for that place.")
+    return HTMLResponse(page, headers={"Cache-Control": "public, max-age=900"})
+
+
+@router.get("/sitemap.xml")
+def sitemap():
+    from . import pages
+    return Response(pages.sitemap(data.conn()), media_type="application/xml",
+                    headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/robots.txt")
+def robots():
+    from . import pages
+    return Response(pages.robots(), media_type="text/plain")
