@@ -586,9 +586,37 @@ def robots():
 
 # ---------------- dashboard ----------------
 
+_area_cache: dict = {}
+
+
+def area_name(lat: float, lng: float, http=None) -> str | None:
+    """Postcode district of where you are (not of the nearest forecourt), e.g. 'Clapham (SW4)'."""
+    key = (round(lat, 3), round(lng, 3))
+    if key in _area_cache:
+        return _area_cache[key]
+    name = None
+    try:
+        r = (http or _http()).get("https://api.postcodes.io/postcodes", headers=UA, timeout=5,
+                                  params={"lon": lng, "lat": lat, "limit": 1, "radius": 1000})
+        res = (r.json().get("result") or []) if r.ok else []
+        if res:
+            from .pages import LONDON
+            out = res[0]["outcode"]
+            name = f"{LONDON[out]} ({out})" if out in LONDON else out
+    except Exception:
+        return None
+    if len(_area_cache) > 20000:
+        _area_cache.clear()
+    _area_cache[key] = name
+    return name
+
+
 @router.get("/api/dashboard")
 def dashboard(lat: float | None = None, lng: float | None = None, radius: float = 1):
-    return data.averages(data.conn(), lat, lng, max(0.5, min(radius, 15)))
+    d = data.averages(data.conn(), lat, lng, max(0.5, min(radius, 15)))
+    if d.get("local") and lat is not None and lng is not None:
+        d["local"]["area"] = area_name(lat, lng) or d["local"]["area"]
+    return d
 
 
 class Favs(BaseModel):

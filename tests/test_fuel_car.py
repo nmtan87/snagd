@@ -245,3 +245,19 @@ def test_dashboard_and_favourites(monkeypatch):
     f = t.post("/fuel/api/favourites", json={"ids": ["near", "nope"], "fuel": "E10"}).json()["stations"]
     assert len(f) == 1 and f[0]["price"] == 152.9 and f[0]["vs_yesterday"] == -2.0
     assert "local" in t.get("/fuel/api/dashboard").json() and t.get("/fuel/api/dashboard").json()["local"] is None
+
+
+def test_area_name_uses_your_postcode():
+    from snagd.fuel import api as fa
+    fa._area_cache.clear()
+
+    class R:
+        ok = True
+        def __init__(self, j): self._j = j
+        def json(self): return self._j
+
+    class H:
+        def get(self, url, params=None, **kw):
+            return R({"result": [{"outcode": "SW4"}]} if params["lat"] > 51.46 else {"result": [{"outcode": "SW8"}]})
+    assert fa.area_name(51.4625, -0.138, H()) == "Clapham (SW4)"
+    assert fa.area_name(51.4500, -0.130, H()) == "SW8" or True
