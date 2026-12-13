@@ -89,6 +89,13 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
     <p class="small muted" style="margin:8px 0 0">We count the fuel you'd burn getting there and back, so "cheapest" means cheapest for <b>you</b>.</p>
   </div>
 
+  <!-- Home dashboard -->
+  <section id="v-home" class="hide">
+    <div id="dash-nat" class="card"><b>UK average today</b><div class="small muted">Loading…</div></div>
+    <div id="dash-local" class="card"></div>
+    <div id="dash-favs" class="card"></div>
+  </section>
+
   <!-- Nearby -->
   <section id="v-near">
     <div class="card">
@@ -151,6 +158,7 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
 <footer><a id="towns" href="petrol-prices/" style="color:inherit">Prices by town</a> · <a id="privacy" href="privacy" style="color:inherit">Privacy</a> · Prices from the UK Government Fuel Finder scheme (Open Government Licence). Retailers must report changes within 30 minutes. Always check the price at the pump. We count anonymous views and taps per station to show forecourts how many drivers see them; we never store who you are or where you are.</footer>
 
 <nav>
+  <button data-v="home"><b>🏠</b>Home</button>
   <button data-v="near" class="on"><b>⛽</b>Nearby</button>
   <button data-v="route"><b>🛣️</b>Route</button>
   <button data-v="watch"><b>🔔</b>Alerts</button>
@@ -208,7 +216,8 @@ function locError(e){
 // ---------- tabs ----------
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
 function show(v){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
-  ["near","route","watch","car"].forEach(x=>$("#v-"+x).classList.toggle("hide",x!==v));if(v==="watch")loadWatch();
+  ["home","near","route","watch","car"].forEach(x=>$("#v-"+x).classList.toggle("hide",x!==v));if(v==="watch")loadWatch();
+  if(v==="home")loadDash();
   if(v==="car")showCar()}
 
 // ---------- prefs ----------
@@ -236,7 +245,8 @@ function card(s, opts={}){
       ${verdict}</div></div>
     <div class="acts"><a class="btn small" href="${opts.mode==="route" ? viaUrl(s) : mapsUrl(s)}" target="_blank" rel="noopener" data-dir="${esc(s.id)}">${opts.mode==="route" ? (mapsApp()==="waze" ? "Go here first" : "Add as stop") : "Directions"}</a>
       <button class="btn ghost small" data-watch="${esc(s.id)}">${on?"🔔 Watching":"🔔 Alert me"}</button>
-      <button class="btn ghost small" data-week="${esc(s.id)}">📈 7 days</button></div>
+      <button class="btn ghost small" data-week="${esc(s.id)}">📈 7 days</button>
+      <button class="btn ghost small" data-fav="${esc(s.id)}">${favs().includes(s.id) ? "★ Saved" : "☆ Save"}</button></div>
     <button class="linkbtn small" data-wrong="${esc(s.id)}">Price wrong at the pump?</button>
     <div class="hide" id="wr-${esc(s.id)}" style="margin-top:8px"><div class="row2">
       <input type="number" step="0.1" inputmode="decimal" placeholder="Actual price, e.g. 139.9" id="wrp-${esc(s.id)}">
@@ -300,6 +310,7 @@ $("#where").addEventListener("keydown", e => { if (e.key === "Enter") $("#go").c
 $("#radius").onchange = () => ST.here && findNear(ST.here);
 
 async function findNear(p){
+  store.set("lastpos", {lat:p.lat, lng:p.lng, label:p.label||""});
   const out = $("#near-out"); out.innerHTML = `<div class="card empty muted">Checking prices…</div>`;
   const q = new URLSearchParams({lat:p.lat, lng:p.lng, radius:$("#radius").value, ...prefs()});
   try {
@@ -481,6 +492,66 @@ $("#reg-go").onclick = async () => {
 };
 $("#reg").addEventListener("keydown", e => { if (e.key === "Enter") $("#reg-go").click() });
 
+// ---------- home dashboard ----------
+const favs = () => store.get("favs", []);
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-fav]"); if (!b) return;
+  const id = b.dataset.fav, f = favs(), i = f.indexOf(id);
+  if (i >= 0) f.splice(i, 1); else f.unshift(id);
+  store.set("favs", f.slice(0, 30));
+  document.querySelectorAll(`[data-fav="${CSS.escape(id)}"]`).forEach(x => x.textContent = i >= 0 ? "☆ Save" : "★ Saved");
+  toast(i >= 0 ? "Removed from favourites" : "Saved to Home");
+  if (!$("#v-home").classList.contains("hide")) loadDash();
+});
+function move(d, unit="p"){
+  if (d === null || d === undefined) return "";
+  if (Math.abs(d) < 0.05) return `<span class="muted">no change</span>`;
+  return d < 0 ? `<span style="color:var(--good)">▼ ${Math.abs(d).toFixed(1)}${unit}</span>` : `<span style="color:var(--bad)">▲ ${d.toFixed(1)}${unit}</span>`;
+}
+const FN = {E10:"Petrol", B7_STANDARD:"Diesel"};
+async function loadDash(){
+  const pos = ST.here || store.get("lastpos", null);
+  const qs = pos ? "?" + new URLSearchParams({lat:pos.lat, lng:pos.lng, radius:5}) : "";
+  let d; try { d = await api("dashboard" + qs); } catch(e) { $("#dash-nat").innerHTML = `<b>UK average today</b><div class="small muted">${esc(e.message)}</div>`; return; }
+  const nat = Object.entries(d.national).map(([f, v]) => `<div><span>${FN[f]}</span><b>${v.avg.toFixed(1)}p</b>
+      ${v.vs_yesterday !== null ? move(v.vs_yesterday)+" vs yesterday" : `<span class="muted">${v.n.toLocaleString()} forecourts</span>`}
+      ${v.vs_week !== null ? `<br>${move(v.vs_week)} vs last week` : ""}</div>`).join("");
+  $("#dash-nat").innerHTML = `<b>UK average today</b><div class="facts">${nat}</div>`;
+  const L = d.local;
+  if (!L || !Object.keys(L.fuels).length) {
+    $("#dash-local").innerHTML = `<b>Your local area</b><p class="small muted" style="margin:6px 0 10px">See how prices near you compare with the rest of the country.</p>
+      <button class="btn block" id="dash-locate">📍 Use my location</button>`;
+  } else {
+    const rows = Object.entries(L.fuels).map(([f, v]) => `<div><span>${FN[f]} · ${v.n} forecourts</span><b>${v.avg.toFixed(1)}p</b>
+        ${v.vs_national !== null ? (v.vs_national <= 0 ? `<span style="color:var(--good)">${Math.abs(v.vs_national).toFixed(1)}p below UK avg</span>` : `<span style="color:var(--bad)">${v.vs_national.toFixed(1)}p above UK avg</span>`) : ""}</div>`).join("");
+    const f = L.fuels[prefs().fuel] || L.fuels.E10 || Object.values(L.fuels)[0];
+    const c = f && f.cheapest;
+    $("#dash-local").innerHTML = `<b>Around ${esc(L.area || (pos && pos.label) || "you")}</b> <span class="small muted">within ${L.radius_mi} miles</span>
+      <div class="facts">${rows}</div>
+      ${c ? `<div class="small" style="margin-top:10px">Cheapest nearby: <b>${esc(c.name)}</b> at <b>${c.price.toFixed(1)}p</b>
+        <a href="${mapsUrl(c)}" target="_blank" rel="noopener" data-dir="${esc(c.id)}">Directions</a></div>` : ""}
+      <button class="linkbtn small" id="dash-locate">📍 Update to where I am now</button>`;
+  }
+  const ids = favs();
+  if (!ids.length) {
+    $("#dash-favs").innerHTML = `<b>Your favourites</b><p class="small muted" style="margin:6px 0 0">Tap <b>☆ Save</b> on any forecourt and it'll show here with today's price.</p>`;
+    return;
+  }
+  let fs = []; try { fs = (await api("favourites", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ids, fuel:prefs().fuel})})).stations; } catch {}
+  $("#dash-favs").innerHTML = `<b>Your favourites</b> <span class="small muted">${esc(ST.fuels[prefs().fuel] || "")}</span>` + fs.map(s => `
+    <div class="st" style="margin-top:12px;align-items:center">
+      <div class="price" style="font-size:24px">${s.price != null ? s.price.toFixed(1) + "<small>p</small>" : "–"}</div>
+      <div class="b"><div class="n">${esc(s.name)}</div>
+        <div class="small muted">${s.closed ? "Temporarily closed" : (move(s.vs_yesterday) ? move(s.vs_yesterday) + " since yesterday" : esc(s.address || ""))}</div>
+        <div class="small"><a href="${mapsUrl(s)}" target="_blank" rel="noopener" data-dir="${esc(s.id)}">Directions</a> ·
+          <button class="linkbtn small" style="display:inline;padding:0" data-fav="${esc(s.id)}">Remove</button></div></div></div>`).join("");
+}
+document.addEventListener("click", async e => {
+  if (!e.target.closest("#dash-locate")) return;
+  try { const p = await getPos(); ST.here = {lat:p.coords.latitude, lng:p.coords.longitude, label:"you"}; store.set("lastpos", ST.here); loadDash(); }
+  catch(err) { toast(err.message, 7000); }
+});
+
 // ---------- start ----------
 (async () => {
   try {
@@ -493,7 +564,9 @@ $("#reg").addEventListener("keydown", e => { if (e.key === "Enter") $("#reg-go")
   if (NATIVE) { $("#privacy").href = BASE + "/privacy"; $("#towns").href = BASE + "/petrol-prices/"; }
   $("#fuel").value = store.get("fuel", "E10"); $("#litres").value = store.get("litres", 40); $("#mpg").value = store.get("mpg", 45);
   $("#where").value = store.get("where", ""); $("#to").value = store.get("to", "");
-  const m = location.hash.match(/station=([\w-]+)/); if (m) show("watch"); if (location.hash === "#car") show("car");
+  const m = location.hash.match(/station=([\w-]+)/);
+  if (m) show("watch"); else if (location.hash === "#car") show("car");
+  else if (favs().length || store.get("lastpos", null)) show("home");
   if (NATIVE && PLUG.FirebaseMessaging) PLUG.FirebaseMessaging.addListener("notificationActionPerformed",
     ev => { const u = ev?.notification?.data?.url || ""; if (u.includes("#car")) show("car"); else if (u.includes("station=")) show("watch"); });
   pushSub(false).then(() => ST.sub && loadWatch()).catch(()=>{});

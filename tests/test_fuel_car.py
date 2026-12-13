@@ -226,3 +226,21 @@ def test_suggest_shop_near_place():
             return R({"features": []})
     out = fa.suggest_places("Morrisons Clapham", None, None, H())
     assert out[0]["sub"] == "Stockwell" and all(o["sub"] != "Far" for o in out)
+
+
+def test_dashboard_and_favourites(monkeypatch):
+    t, c = _client(monkeypatch)
+    from tests.test_fuel import STATIONS, prices
+    data.store_stations(c, STATIONS)
+    data.store_prices(c, prices())
+    # pretend yesterday everything was 2p dearer (needs >50 stations for a national figure, so check local + favs)
+    yday = (__import__("datetime").date.fromisoformat(data.uk_day()) - __import__("datetime").timedelta(days=1)).isoformat()
+    c.execute("INSERT INTO daily (day,node_id,fuel,open,close,low,high) VALUES (?,?,?,?,?,?,?)",
+              (yday, "near", "E10", 154.9, 154.9, 154.9, 154.9))
+    d = t.get("/fuel/api/dashboard?lat=51.4625&lng=-0.138").json()
+    assert d["national"]["E10"]["avg"] == round((152.9 + 148.9 + 146.9) / 3, 1)
+    loc = d["local"]["fuels"]["E10"]
+    assert loc["n"] == 2 and loc["cheapest"]["id"] == "cheap" and d["local"]["area"] == "SW4"
+    f = t.post("/fuel/api/favourites", json={"ids": ["near", "nope"], "fuel": "E10"}).json()["stations"]
+    assert len(f) == 1 and f[0]["price"] == 152.9 and f[0]["vs_yesterday"] == -2.0
+    assert "local" in t.get("/fuel/api/dashboard").json() and t.get("/fuel/api/dashboard").json()["local"] is None

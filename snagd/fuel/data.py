@@ -596,3 +596,72 @@ def status(c) -> dict:
             "history_from": first,
             "prices_at": float(meta(c, "prices_at") or 0) or None,
             "live": bool(os.environ.get("FUEL_CLIENT_ID"))}
+
+
+# ---------------- dashboard: national / local averages, favourites ----------------
+
+DASH_FUELS = ("E10", "B7_STANDARD")
+SANE = (100.0, 250.0)          # pence; drops typos and dead feeds from the averages
+
+
+def _day_avg(c, day: str, fuel: str):
+    r = c.execute("SELECT AVG(close), COUNT(*) FROM daily WHERE day=? AND fuel=? AND close BETWEEN ? AND ?",
+                  (day, fuel, *SANE)).fetchone()
+    return round(r[0], 1) if r and r[1] > 50 else None
+
+
+def averages(c, lat=None, lng=None, radius_mi=5.0) -> dict:
+    """National average now (with change vs yesterday and last week) and, given a position, the local picture."""
+    import datetime as _dt
+    today = _dt.date.fromisoformat(uk_day())
+    fresh = time.time() - 3 * 86400
+    out = {"national": {}, "local": None}
+    for f in DASH_FUELS:
+        r = c.execute("""SELECT AVG(p.price), COUNT(*), MIN(p.price) FROM prices p JOIN stations s ON s.node_id=p.node_id
+                         WHERE p.fuel=? AND s.closed=0 AND p.price BETWEEN ? AND ? AND p.seen>?""",
+                      (f, *SANE, fresh)).fetchone()
+        if not r or not r[1]:
+            continue
+        avg = round(r[0], 1)
+        y = _day_avg(c, (today - _dt.timedelta(days=1)).isoformat(), f)
+        w = _day_avg(c, (today - _dt.timedelta(days=7)).isoformat(), f)
+        out["national"][f] = {"avg": avg, "n": r[1], "vs_yesterday": round(avg - y, 1) if y else None,
+                              "vs_week": round(avg - w, 1) if w else None}
+    if lat is not None and lng is not None:
+        loc = {"radius_mi": radius_mi, "fuels": {}, "area": None}
+        nearest = None
+        for f in DASH_FUELS:
+            rows = [r for r in _rows_in_box(c, lat, lng, radius_mi * MI, f)
+                    if SANE[0] <= r["price"] <= SANE[1] and km(lat, lng, r["lat"], r["lng"]) <= radius_mi * MI]
+            if not rows:
+                continue
+            avg = sum(r["price"] for r in rows) / len(rows)
+            cheap = min(rows, key=lambda r: r["price"])
+            nat = out["national"].get(f, {}).get("avg")
+            loc["fuels"][f] = {"avg": round(avg, 1), "n": len(rows), "vs_national": round(avg - nat, 1) if nat else None,
+                               "cheapest": {**_station(cheap), "price": cheap["price"]}}
+            for r in rows:
+                d = km(lat, lng, r["lat"], r["lng"])
+                if nearest is None or d < nearest[0]:
+                    nearest = (d, r)
+        if nearest and nearest[1]["postcode"]:
+            loc["area"] = nearest[1]["postcode"].split(" ")[0]
+        out["local"] = loc
+    return out
+
+
+def favourites(c, ids: list, fuel: str) -> list:
+    """Current price of each saved forecourt, with the change since yesterday's close."""
+    import datetime as _dt
+    yday = (_dt.date.fromisoformat(uk_day()) - _dt.timedelta(days=1)).isoformat()
+    out = []
+    for i in ids[:30]:
+        r = c.execute("""SELECT s.*, p.price, p.changed_at FROM stations s LEFT JOIN prices p
+                         ON p.node_id=s.node_id AND p.fuel=? WHERE s.node_id=?""", (fuel, i)).fetchone()
+        if not r:
+            continue
+        y = c.execute("SELECT close FROM daily WHERE day=? AND node_id=? AND fuel=?", (yday, i, fuel)).fetchone()
+        price = r["price"]
+        out.append({**_station(r), "price": price, "closed": bool(r["closed"]),
+                    "vs_yesterday": round(price - y[0], 1) if (price is not None and y and y[0]) else None})
+    return out

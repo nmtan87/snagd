@@ -571,3 +571,20 @@ def sitemap():
 def robots():
     from . import pages
     return Response(pages.robots(), media_type="text/plain")
+
+
+# ---------------- dashboard ----------------
+
+@router.get("/api/dashboard")
+def dashboard(lat: float | None = None, lng: float | None = None, radius: float = 5):
+    return data.averages(data.conn(), lat, lng, max(1, min(radius, 15)))
+
+
+class Favs(BaseModel):
+    ids: list[str] = Field(default=[], max_length=30)
+    fuel: str = "E10"
+
+
+@router.post("/api/favourites")
+def favourites(f: Favs):
+    return {"stations": data.favourites(data.conn(), f.ids, _fuel(f.fuel))}
