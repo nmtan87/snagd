@@ -202,3 +202,27 @@ def test_suggest_places(monkeypatch):
     assert out == [{"label": "Morrisons", "sub": "Clapham Road, Stockwell, SW9 0LQ", "lat": 51.47, "lng": -0.12}]
     assert h.calls[0][1]["lat"] == 51.46 and h.calls[0][1]["bbox"]
     assert fa.suggest_places("x", None, None, h) == []
+
+
+def test_suggest_shop_near_place():
+    from snagd.fuel import api as fa
+    fa._sug_cache.clear()
+
+    class R:
+        def __init__(self, j): self.ok, self._j = True, j
+        def json(self): return self._j
+    F = lambda name, lat, lng, **kw: {"properties": {"name": name, "countrycode": "GB", **kw}, "geometry": {"coordinates": [lng, lat]}}
+
+    class H:
+        def get(self, url, params=None, **kw):
+            q = params["q"]
+            if q == "Morrisons Clapham":
+                return R({"features": [F("Morrison Street", 51.468, -0.157, district="Clapham Junction")]})
+            if q == "Clapham":
+                return R({"features": [F("Clapham", 51.462, -0.138)]})
+            if q == "Morrisons":
+                return R({"features": [F("Morrisons", 51.60, -0.30, district="Far"),
+                                       F("Morrisons", 51.47, -0.12, district="Stockwell")]})
+            return R({"features": []})
+    out = fa.suggest_places("Morrisons Clapham", None, None, H())
+    assert out[0]["sub"] == "Stockwell" and all(o["sub"] != "Far" for o in out)

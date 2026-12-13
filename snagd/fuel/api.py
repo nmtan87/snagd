@@ -208,8 +208,35 @@ def suggest_places(q: str, lat: float | None, lng: float | None, http=None) -> l
                 if main and main + sub not in seen:
                     seen.add(main + sub)
                     out.append({"label": main, "sub": sub, "lat": lat_, "lng": lng_})
+        # "Morrisons Clapham": a shop name plus a place. Find the place, then the shop near it.
+        words = q.split()
+        first = words[0].lower() if words else ""
+        if len(words) >= 2 and not any(o["label"].lower().startswith(first) for o in out):
+            for k in range(len(words) - 1, 0, -1):
+                what, where = " ".join(words[:k]), " ".join(words[k:])
+                r = req.get(PHOTON, params={"q": where, "limit": 1, "lang": "en", "bbox": UK_BBOX}, headers=UA, timeout=6)
+                fs = (r.json().get("features") or []) if r.ok else []
+                if not fs:
+                    continue
+                plng, plat = fs[0]["geometry"]["coordinates"][:2]
+                r = req.get(PHOTON, headers=UA, timeout=6, params={"q": what, "limit": 10, "lang": "en", "bbox": UK_BBOX,
+                            "lat": plat, "lon": plng, "location_bias_scale": 0.1, "zoom": 14})
+                near = []
+                for f in (r.json().get("features") or []) if r.ok else []:
+                    pr = f.get("properties") or {}
+                    flng, flat = f["geometry"]["coordinates"][:2]
+                    if pr.get("countrycode", "GB").upper() == "GB" and data.km(plat, plng, flat, flng) < 6:
+                        main, sub = _label(pr)
+                        near.append((data.km(plat, plng, flat, flng), {"label": main, "sub": sub, "lat": flat, "lng": flng}))
+                if near:
+                    merged, seen2 = [], set()
+                    for o in [o for _, o in sorted(near, key=lambda x: x[0])] + out:
+                        if o["label"] + o["sub"] not in seen2:
+                            seen2.add(o["label"] + o["sub"]); merged.append(o)
+                    out = merged
+                    break
     except Exception:
-        return out
+        return out[:6]
     out = out[:6]
     _sug_cache[key] = (time.time(), out)
     if len(_sug_cache) > 5000:
