@@ -738,7 +738,7 @@ app.include_router(fuel_api.router)
 async def _fuel_own_domain(request: Request, call_next):
     """On the fuel app's own domain (FUEL_HOSTS in .env, e.g. 'fillscout.co.uk,www.fillscout.co.uk'),
     serve the fuel app at the root and keep Snagd's pages out of sight."""
-    hosts = {h.strip().lower() for h in env("FUEL_HOSTS").split(",") if h.strip()}
+    hosts = {h.strip().lower() for h in (env("FUEL_HOSTS") or "fillscout.co.uk,www.fillscout.co.uk").split(",") if h.strip()}
     host = (request.headers.get("host") or "").split(":")[0].lower()
     if hosts and host in hosts and not request.url.path.startswith("/fuel"):
         request.scope["path"] = "/fuel" + (request.url.path if request.url.path != "/" else "/")
