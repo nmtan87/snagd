@@ -139,6 +139,10 @@ def geocode(q: str):
                 d = r.json()["result"]
                 out = {"lat": d["latitude"], "lng": d["longitude"], "label": d.get("postcode") or d.get("outcode")}
         if out is None:
+            hits = suggest_places(q, None, None, req)
+            if hits:
+                out = {"lat": hits[0]["lat"], "lng": hits[0]["lng"], "label": hits[0]["label"]}
+        if out is None:
             r = req.get("https://nominatim.openstreetmap.org/search", headers=UA, timeout=10,
                         params={"q": q, "format": "json", "limit": 1, "countrycodes": "gb"})
             if r.ok and r.json():
@@ -150,6 +154,74 @@ def geocode(q: str):
         raise HTTPException(404, "Couldn't find that. Try a postcode.")
     _geo_cache[key] = (time.time(), out)
     return out
+
+
+_sug_cache: dict = {}
+PHOTON = os.environ.get("PHOTON_URL", "https://photon.komoot.io/api/")
+UK_BBOX = "-8.7,49.8,1.9,60.9"
+
+
+def _label(p: dict) -> tuple[str, str]:
+    """Photon properties -> (main line, sub line) like a maps app: 'Morrisons' / 'Clapham, London SW4 9...'."""
+    name = p.get("name") or " ".join(x for x in (p.get("housenumber"), p.get("street")) if x)
+    area = p.get("district") or p.get("locality") or p.get("city") or p.get("county") or ""
+    street = p.get("street") if p.get("name") else ""
+    sub = ", ".join(x for x in (street, area, p.get("postcode")) if x and x != name)
+    return name or area, sub
+
+
+def suggest_places(q: str, lat: float | None, lng: float | None, http=None) -> list:
+    """Place suggestions as you type: shops, streets, towns and postcodes, nearest first when we know where you are."""
+    q = q.strip()
+    if not 2 <= len(q) <= 80:
+        return []
+    key = (q.lower(), round(lat or 0, 1), round(lng or 0, 1))
+    hit = _sug_cache.get(key)
+    if hit and hit[0] > time.time() - 86400:
+        return hit[1]
+    req = http or _http()
+    out: list = []
+    try:
+        if POSTCODE.match(q):
+            r = req.get(f"https://api.postcodes.io/postcodes/{q.replace(' ', '')}/autocomplete", headers=UA, timeout=6,
+                        params={"limit": 5})
+            pcs = (r.json().get("result") or []) if r.ok else []
+            if pcs:
+                b = req.post("https://api.postcodes.io/postcodes", json={"postcodes": pcs}, headers=UA, timeout=6)
+                for item in (b.json().get("result") or []) if b.ok else []:
+                    d = item.get("result")
+                    if d:
+                        out.append({"label": d["postcode"], "sub": d.get("admin_ward") or d.get("admin_district") or "",
+                                    "lat": d["latitude"], "lng": d["longitude"]})
+        if len(out) < 3:
+            params = {"q": q, "limit": 8, "lang": "en", "bbox": UK_BBOX}
+            if lat is not None and lng is not None:
+                params.update(lat=round(lat, 3), lon=round(lng, 3), location_bias_scale=0.3, zoom=12)
+            r = req.get(PHOTON, params=params, headers=UA, timeout=6)
+            seen = {o["label"] + o["sub"] for o in out}
+            for f in (r.json().get("features") or []) if r.ok else []:
+                pr = f.get("properties") or {}
+                if pr.get("countrycode", "GB").upper() != "GB":
+                    continue
+                main, sub = _label(pr)
+                lng_, lat_ = f["geometry"]["coordinates"][:2]
+                if main and main + sub not in seen:
+                    seen.add(main + sub)
+                    out.append({"label": main, "sub": sub, "lat": lat_, "lng": lng_})
+    except Exception:
+        return out
+    out = out[:6]
+    _sug_cache[key] = (time.time(), out)
+    if len(_sug_cache) > 5000:
+        _sug_cache.clear()
+    return out
+
+
+@router.get("/api/suggest")
+def suggest(q: str, request: Request, lat: float | None = None, lng: float | None = None):
+    if _limited(request, "suggest", 600):
+        return []
+    return suggest_places(q, lat, lng)
 
 
 # ---------------- alerts ----------------

@@ -67,6 +67,10 @@ background:#f7d117;border:2px solid #1a1a1a;border-radius:8px;color:#111;padding
 .seg{display:flex;background:#eef2f1;border-radius:10px;padding:3px;gap:3px}
 .seg button{flex:1;border:0;background:none;font:inherit;font-size:14px;padding:9px 4px;border-radius:8px;color:var(--brand2);cursor:pointer}
 .seg button.on{background:#fff;font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.sugwrap{position:relative;flex:1}.sug{position:absolute;left:0;right:0;top:100%;z-index:30;background:#fff;
+border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);margin-top:4px;overflow:hidden}.sug button{display:block;width:100%;
+text-align:left;border:0;background:none;padding:10px 12px;font:inherit;border-bottom:1px solid #eef2f1;cursor:pointer}
+.sug button:last-child{border-bottom:0}.sug b{display:block;font-size:15px}.sug span{font-size:13px;color:var(--muted)}
 footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:var(--muted)}
 </style>
 </head>
@@ -90,7 +94,7 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
     <div class="card">
       <button class="btn block" id="locate">📍 Use my location</button>
       <div class="row2" style="margin-top:10px">
-        <input id="where" placeholder="…or a postcode / town" autocomplete="postal-code">
+        <input id="where" placeholder="…or a postcode, place or shop" autocomplete="off">
         <select id="radius" style="max-width:112px"><option value="2">2 miles</option><option value="5" selected>5 miles</option>
           <option value="10">10 miles</option><option value="15">15 miles</option></select>
       </div>
@@ -107,9 +111,9 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
   <section id="v-route" class="hide">
     <div class="card">
       <label for="from">From</label>
-      <div class="row2"><input id="from" placeholder="Postcode or town"><button class="btn ghost small" id="from-me" style="flex:0 0 auto">📍 Me</button></div>
+      <div class="row2"><input id="from" placeholder="Postcode, place or shop" autocomplete="off"><button class="btn ghost small" id="from-me" style="flex:0 0 auto">📍 Me</button></div>
       <label for="to" style="margin-top:10px">To</label>
-      <input id="to" placeholder="Postcode or town">
+      <input id="to" placeholder="Where to? e.g. Morrisons Clapham" autocomplete="off">
       <label for="corr" style="margin-top:10px">How far off the road you'll go</label>
       <select id="corr"><option value="0.5">Half a mile</option><option value="1" selected>1 mile</option><option value="2">2 miles</option></select>
       <button class="btn block" id="route-go" style="margin-top:12px">Cheapest on my route</button>
@@ -161,7 +165,7 @@ const store = {get(k,d){try{const v=localStorage.getItem("pw_"+k);return v===nul
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const gbp = n => (n < 0 ? "-" : "") + "£" + Math.abs(n).toFixed(2);
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3200)}
+function toast(m, ms){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),ms||3200)}
 const BASE = window.PR_BASE || "/fuel";                       // the phone apps point this at the live server
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const PLUG = (window.Capacitor && window.Capacitor.Plugins) || {};
@@ -180,8 +184,17 @@ function beacon(path, body){const url=BASE+"/api/"+path, j=JSON.stringify(body);
 // location: the native plugin in the apps (one clean permission prompt), the browser otherwise
 function getPos(){
   if (NATIVE && PLUG.Geolocation) return PLUG.Geolocation.getCurrentPosition({enableHighAccuracy:false, timeout:10000});
-  return new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(ok, no,
-    {enableHighAccuracy:false, timeout:10000, maximumAge:300000}) : no(new Error("no geolocation")));
+  const once = hi => new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(ok, no,
+    {enableHighAccuracy:hi, timeout:hi ? 20000 : 12000, maximumAge:600000}) : no({code:2}));
+  return once(false).catch(e => e && e.code === 1 ? Promise.reject(e) : once(true))
+    .then(p => (store.set("lastpos", {lat:p.coords.latitude, lng:p.coords.longitude}), p))
+    .catch(e => Promise.reject(new Error(locError(e))));
+}
+function locError(e){
+  if (e && e.code === 1) return isIOS
+    ? "Location is blocked. iPhone Settings → Privacy & Security → Location Services: make sure it's on, then tap your browser (Safari Websites, or Chrome) → While Using. Or type a postcode."
+    : "Location is blocked for this site. Allow it in your browser's site settings, or type a postcode.";
+  return "Couldn't find your location just now. Type a postcode or place instead.";
 }
 
 // ---------- tabs ----------
@@ -270,11 +283,11 @@ async function weekdayInsight(p){
 $("#locate").onclick = async () => {
   $("#locate").disabled = true; $("#locate").textContent = "Finding you…";
   try { const p = await getPos(); ST.here = {lat:p.coords.latitude, lng:p.coords.longitude, label:"you"}; findNear(ST.here); }
-  catch { toast("Couldn't get your location. Enter a postcode."); }
+  catch(err) { toast(err.message, 7000); }
   $("#locate").disabled = false; $("#locate").textContent = "📍 Use my location";
 };
 $("#go").onclick = async () => { const q=$("#where").value.trim(); if(!q) return $("#locate").click();
-  try { const g = await api("geocode?q="+encodeURIComponent(q)); store.set("where", q); ST.here = g; findNear(g);} catch(e){toast(e.message)} };
+  try { const g = ST.wherePick || await api("geocode?q="+encodeURIComponent(q)); store.set("where", q); ST.here = g; findNear(g);} catch(e){toast(e.message)} };
 $("#where").addEventListener("keydown", e => { if (e.key === "Enter") $("#go").click() });
 $("#radius").onchange = () => ST.here && findNear(ST.here);
 
@@ -293,15 +306,46 @@ async function findNear(p){
   } catch(e) { out.innerHTML = `<div class="card empty">${esc(e.message)}</div>` }
 }
 
+// ---------- place suggestions (like a maps app) ----------
+function biasPos(){ return ST.here || ST.from || store.get("lastpos", null) }
+function attachSuggest(input, onPick){
+  const wrap = document.createElement("div"); wrap.className = "sugwrap";
+  input.parentNode.insertBefore(wrap, input); wrap.appendChild(input);
+  const box = document.createElement("div"); box.className = "sug hide"; wrap.appendChild(box);
+  let timer, seq = 0, items = [];
+  const close = () => box.classList.add("hide");
+  input.addEventListener("input", () => {
+    onPick(null); clearTimeout(timer);
+    const q = input.value.trim(); if (q.length < 2) return close();
+    timer = setTimeout(async () => {
+      const my = ++seq, b = biasPos();
+      const qs = new URLSearchParams({q}); if (b) { qs.set("lat", b.lat); qs.set("lng", b.lng); }
+      try { items = await api("suggest?" + qs); } catch { items = []; }
+      if (my !== seq || !items.length) return close();
+      box.innerHTML = items.map((it, i) => `<button type="button" data-i="${i}"><b>${esc(it.label)}</b><span>${esc(it.sub||"")}</span></button>`).join("");
+      box.classList.remove("hide");
+    }, 220);
+  });
+  box.addEventListener("mousedown", e => e.preventDefault());       // keep focus so the tap lands
+  box.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const it = items[+b.dataset.i]; input.value = it.label + (it.sub ? ", " + it.sub.split(",")[0] : "");
+    onPick({lat: it.lat, lng: it.lng, label: it.label}); close();
+  });
+  input.addEventListener("blur", () => setTimeout(close, 150));
+}
+attachSuggest($("#where"), p => { ST.wherePick = p; if (p) $("#go").click(); });
+attachSuggest($("#from"), p => { ST.from = p; });
+attachSuggest($("#to"), p => { ST.to = p; });
+
 // ---------- route ----------
 $("#from-me").onclick = () => getPos().then(p => {
-  ST.from = {lat:p.coords.latitude, lng:p.coords.longitude}; $("#from").value = "My location"; }, () => toast("Couldn't get your location."));
-$("#from").addEventListener("input", () => { ST.from = null });
+  ST.from = {lat:p.coords.latitude, lng:p.coords.longitude}; $("#from").value = "My location"; }, err => toast(err.message, 7000));
 $("#route-go").onclick = async () => {
   const out = $("#route-out");
   try {
     const a = ST.from || await api("geocode?q="+encodeURIComponent($("#from").value.trim()));
-    const b = await api("geocode?q="+encodeURIComponent($("#to").value.trim()));
+    const b = ST.to || await api("geocode?q="+encodeURIComponent($("#to").value.trim()));
     store.set("to", $("#to").value.trim());
     out.innerHTML = `<div class="card empty muted">Planning the route…</div>`;
     const q = new URLSearchParams({from_lat:a.lat, from_lng:a.lng, to_lat:b.lat, to_lng:b.lng, corridor:$("#corr").value, ...prefs()});

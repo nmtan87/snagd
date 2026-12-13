@@ -179,3 +179,26 @@ def test_town_pages(monkeypatch):
     monkeypatch.setenv("FUEL_HOSTS", "fillscout.co.uk")
     assert "Croydon" in t.get("/petrol-prices/croydon", headers={"host": "fillscout.co.uk"}).text
     assert "Sitemap" in t.get("/robots.txt", headers={"host": "fillscout.co.uk"}).text
+
+
+def test_suggest_places(monkeypatch):
+    from snagd.fuel import api as fa
+    fa._sug_cache.clear()
+
+    class R:
+        def __init__(self, j): self.ok, self._j = True, j
+        def json(self): return self._j
+
+    class H:
+        calls = []
+        def get(self, url, params=None, **kw):
+            self.calls.append((url, params))
+            return R({"features": [
+                {"properties": {"name": "Morrisons", "street": "Clapham Road", "district": "Stockwell", "postcode": "SW9 0LQ",
+                                "countrycode": "GB"}, "geometry": {"coordinates": [-0.12, 51.47]}},
+                {"properties": {"name": "Morrisons", "city": "Calais", "countrycode": "FR"}, "geometry": {"coordinates": [1.8, 50.9]}}]})
+    h = H()
+    out = fa.suggest_places("Morrisons Clapham", 51.46, -0.14, h)
+    assert out == [{"label": "Morrisons", "sub": "Clapham Road, Stockwell, SW9 0LQ", "lat": 51.47, "lng": -0.12}]
+    assert h.calls[0][1]["lat"] == 51.46 and h.calls[0][1]["bbox"]
+    assert fa.suggest_places("x", None, None, h) == []
