@@ -230,6 +230,8 @@ def test_suggest_shop_near_place():
 
 def test_dashboard_and_favourites(monkeypatch):
     t, c = _client(monkeypatch)
+    from snagd.fuel import api as fa
+    monkeypatch.setattr(fa, "area_name", lambda lat, lng, http=None: None)     # no network in tests
     from tests.test_fuel import STATIONS, prices
     data.store_stations(c, STATIONS)
     data.store_prices(c, prices())
@@ -260,4 +262,3 @@ def test_area_name_uses_your_postcode():
         def get(self, url, params=None, **kw):
             return R({"result": [{"outcode": "SW4"}]} if params["lat"] > 51.46 else {"result": [{"outcode": "SW8"}]})
     assert fa.area_name(51.4625, -0.138, H()) == "Clapham (SW4)"
-    assert fa.area_name(51.4500, -0.130, H()) == "SW8" or True
