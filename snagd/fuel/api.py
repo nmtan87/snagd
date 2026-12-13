@@ -46,6 +46,17 @@ def page():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+VENDOR = {"maplibre-gl.js": "application/javascript", "maplibre-gl.css": "text/css"}
+
+
+@router.get("/vendor/{name}")
+def vendor(name: str):
+    if name not in VENDOR:
+        raise HTTPException(404)
+    return FileResponse(STATIC / "vendor" / name, media_type=VENDOR[name],
+                        headers={"Cache-Control": "public, max-age=2592000, immutable"})
+
+
 @router.get("/sw.js")
 def sw():
     return FileResponse(STATIC / "sw.js", media_type="application/javascript",

@@ -71,6 +71,14 @@ background:#f7d117;border:2px solid #1a1a1a;border-radius:8px;color:#111;padding
 border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);margin-top:4px;overflow:hidden}.sug button{display:block;width:100%;
 text-align:left;border:0;background:none;padding:10px 12px;font:inherit;border-bottom:1px solid #eef2f1;cursor:pointer}
 .sug button:last-child{border-bottom:0}.sug b{display:block;font-size:15px}.sug span{font-size:13px;color:var(--muted)}
+#near-map{position:relative;margin:10px 0}#map{height:62vh;min-height:360px;border-radius:14px;overflow:hidden;background:#e8eeec}
+#map-here{position:absolute;top:10px;left:50%;transform:translateX(-50%);box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.pin{display:flex;align-items:stretch;border-radius:9px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:pointer;
+font:700 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#fff;border:2px solid #fff}
+.pin i{width:6px}.pin span{padding:5px 6px}.pin.best{border-color:#14232b;transform:scale(1.15)}
+.pin.g span{background:#1e8a4c}.pin.a span{background:#d98b16}.pin.r span{background:#c0392b}
+.me{width:16px;height:16px;border-radius:50%;background:#2a7de1;border:3px solid #fff;box-shadow:0 0 0 2px rgba(42,125,225,.35)}
+.maplibregl-popup-content{border-radius:12px;padding:12px 14px;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:var(--muted)}
 </style>
 </head>
@@ -107,6 +115,8 @@ footer{max-width:640px;margin:0 auto;padding:6px 14px 20px;font-size:12px;color:
       </div>
       <button class="btn ghost block" id="go" style="margin-top:10px">Find fuel</button>
     </div>
+    <div class="seg hide" id="near-view" style="margin-top:12px"><button data-nv="list" class="on">☰ List</button><button data-nv="map">🗺️ Map</button></div>
+    <div id="near-map" class="hide"><div id="map"></div><button class="btn small hide" id="map-here">Search this area</button></div>
     <div id="near-out"></div>
     <div class="card small" id="missing"><details><summary>A forecourt near you is missing?</summary>
       <div style="margin-top:8px"><input id="ms-name" placeholder="Name and road, e.g. Texaco Wandsworth Road">
@@ -321,6 +331,8 @@ async function findNear(p){
       ? `<div class="card"><b>Best fill-up: ${esc(best.name)} at ${best.price.toFixed(1)}p</b><div class="small muted">Saves ${gbp(best.saving)} on ${prefs().litres}L vs your nearest (${esc(r.baseline.name)}, ${r.baseline.price.toFixed(1)}p), after the extra driving.</div></div>`
       : `<div class="card"><b>Your nearest is already the best deal.</b><div class="small muted">Nothing cheaper is worth the extra driving.</div></div>`;
     out.innerHTML = head + r.stations.map((s,i) => card(s, {mode:"near", best:i===0, nearest:r.baseline && s.id===r.baseline.id})).join("");
+    ST.near = {p, r}; $("#near-view").classList.remove("hide");
+    if (store.get("nearview", "list") === "map") showNearView("map");
     const tip = await weekdayInsight(p); if (tip) out.insertAdjacentHTML("afterbegin", tip);
   } catch(e) { out.innerHTML = `<div class="card empty">${esc(e.message)}</div>` }
 }
@@ -356,6 +368,63 @@ function attachSuggest(input, onPick){
 attachSuggest($("#where"), p => { ST.wherePick = p; if (p) $("#go").click(); });
 attachSuggest($("#from"), p => { ST.from = p; });
 attachSuggest($("#to"), p => { ST.to = p; });
+
+// ---------- map view ----------
+const BRAND_COLOURS = {SHELL:"#f7d117", BP:"#009b3a", ESSO:"#e2231a", TEXACO:"#e1251b", TESCO:"#00539f", SAINSBURYS:"#f06c00",
+  "SAINSBURY'S":"#f06c00", ASDA:"#78be20", MORRISONS:"#00563f", JET:"#ffcc00", GULF:"#f68b1f", MURCO:"#d71920", ESSAR:"#003da5",
+  APPLEGREEN:"#39b54a", MAXOL:"#0067b1", HARVEST:"#7a9a01"};
+const brandColour = b => { b = (b||"").toUpperCase(); for (const k in BRAND_COLOURS) if (b.includes(k)) return BRAND_COLOURS[k]; return "#8a9a9f"; };
+let MAP = null, MARKERS = [], mapLibP = null, mapMovedByUser = false;
+function loadMapLib(){
+  if (window.maplibregl) return Promise.resolve();
+  return mapLibP ||= new Promise((ok, no) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = BASE + "/vendor/maplibre-gl.css"; document.head.append(css);
+    const js = document.createElement("script"); js.src = BASE + "/vendor/maplibre-gl.js"; js.onload = ok; js.onerror = no; document.head.append(js);
+  });
+}
+async function renderMap(){
+  if (!ST.near) return;
+  try { await loadMapLib(); } catch { toast("Couldn't load the map. Try the list."); return; }
+  const {p, r} = ST.near;
+  if (!MAP) {
+    MAP = new maplibregl.Map({container:"map", style:"https://tiles.openfreemap.org/styles/liberty", center:[p.lng, p.lat], zoom:13,
+                              attributionControl:{compact:true}});
+    MAP.addControl(new maplibregl.NavigationControl({showCompass:false}), "bottom-right");
+    MAP.on("dragstart", () => { mapMovedByUser = true; });
+    MAP.on("moveend", () => { if (mapMovedByUser) $("#map-here").classList.remove("hide"); });
+  }
+  MAP.resize();
+  MARKERS.forEach(m => m.remove()); MARKERS = [];
+  const prices = r.stations.map(s => s.price), lo = Math.min(...prices), hi = Math.max(...prices);
+  const band = x => hi - lo < 0.5 ? "g" : (x - lo) / (hi - lo) < 0.34 ? "g" : (x - lo) / (hi - lo) < 0.67 ? "a" : "r";
+  const me = document.createElement("div"); me.className = "me";
+  MARKERS.push(new maplibregl.Marker({element: me}).setLngLat([p.lng, p.lat]).addTo(MAP));
+  const bounds = new maplibregl.LngLatBounds([p.lng, p.lat], [p.lng, p.lat]);
+  [...r.stations].reverse().forEach(s => {                       // cheapest drawn last, so on top
+    const el = document.createElement("div");
+    el.className = `pin ${band(s.price)}${s.id === r.stations[0].id ? " best" : ""}`;
+    el.innerHTML = `<i style="background:${brandColour(s.brand)}"></i><span>${s.price.toFixed(1)}</span>`;
+    const pop = new maplibregl.Popup({offset:18, maxWidth:"260px"}).setHTML(`<b>${esc(s.name)}</b>
+      <div class="small muted">${esc(s.brand)} · ${s.miles} mi away</div>
+      <div style="margin:6px 0"><b style="font-size:20px">${s.price.toFixed(1)}p</b> · fill-up ${gbp(s.fill_cost)}</div>
+      <div class="small">${s.saving > 0.05 ? `<span style="color:var(--good)">Worth it: saves ${gbp(s.saving)}</span>` : (s.id === (r.baseline||{}).id ? "Your nearest" : `<span style="color:var(--bad)">Not worth the drive</span>`)}</div>
+      <div style="margin-top:8px;display:flex;gap:6px"><a class="btn small" href="${mapsUrl(s)}" target="_blank" rel="noopener" data-dir="${esc(s.id)}">Directions</a>
+      <button class="btn ghost small" data-fav="${esc(s.id)}">${favs().includes(s.id) ? "★ Saved" : "☆ Save"}</button></div>`);
+    MARKERS.push(new maplibregl.Marker({element: el}).setLngLat([s.lng, s.lat]).setPopup(pop).addTo(MAP));
+    bounds.extend([s.lng, s.lat]);
+  });
+  mapMovedByUser = false; $("#map-here").classList.add("hide");
+  MAP.fitBounds(bounds, {padding:50, maxZoom:15, duration:0});
+}
+function showNearView(v){
+  store.set("nearview", v);
+  document.querySelectorAll("#near-view button").forEach(b => b.classList.toggle("on", b.dataset.nv === v));
+  $("#near-map").classList.toggle("hide", v !== "map");
+  document.querySelectorAll("#near-out > .card").forEach((c, i) => c.classList.toggle("hide", v === "map" && i > 0));
+  if (v === "map") renderMap();
+}
+document.querySelectorAll("#near-view button").forEach(b => b.onclick = () => showNearView(b.dataset.nv));
+$("#map-here").onclick = () => { const c = MAP.getCenter(); ST.here = {lat:c.lat, lng:c.lng, label:"map"}; findNear(ST.here); };
 
 // ---------- route ----------
 $("#from-me").onclick = () => getPos().then(p => {
