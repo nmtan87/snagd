@@ -569,7 +569,7 @@ def shop_name(name, brand, supermarket=False):
         if re.search(r"(?<![a-z])" + re.escape(needle) + r"(?![a-z])", n):
             return label
     if supermarket:
-        return SUPERMARKET_BRANDS.get((brand or "").upper(), "Supermarket")
+        return SUPERMARKET_BRANDS.get((brand or "").upper())   # don't guess a shop for unknown brands
     return None
 
 
