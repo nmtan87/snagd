@@ -38,7 +38,10 @@ padding:12px 14px;background:var(--brand);color:#fff;cursor:pointer;text-decorat
 .st .b{flex:1;min-width:0}.st .n{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;margin-top:6px}
 .tag.good{background:var(--goodbg);color:var(--good)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.n{background:#eef2f1;color:var(--brand2)}
-.acts{display:flex;gap:8px;margin-top:10px}
+.acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.facs{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.facs span{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;
+background:#eef2f1;color:var(--brand2)}.facs .open{background:var(--goodbg);color:var(--good)}.facs .shut{background:var(--badbg);color:var(--bad)}
+.vsavg{font-size:12px;font-weight:700;margin-top:2px}
 .best{border:2px solid var(--good)}
 nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;
 padding-bottom:env(safe-area-inset-bottom);z-index:5}
@@ -265,6 +268,20 @@ function show(v){document.querySelectorAll("nav button").forEach(b=>b.classList.
   if(ST.here)findNear(ST.here)}));
 
 // ---------- station card ----------
+function facilities(s){
+  const bits = [];
+  if (s.open24) bits.push(`<span class="open">24 hours</span>`);
+  else if (s.open_now === true) bits.push(`<span class="open">Open · ${esc(s.today||"")}</span>`);
+  else if (s.open_now === false) bits.push(`<span class="shut">Closed now · ${esc(s.today||"")}</span>`);
+  (s.facilities||[]).forEach(f => bits.push(`<span>${esc(f)}</span>`));
+  return bits.length ? `<div class="facs">${bits.join("")}</div>` : "";
+}
+function vsAvg(s){
+  if (s.vs_avg === null || s.vs_avg === undefined) return "";
+  if (Math.abs(s.vs_avg) < 0.05) return `<div class="vsavg muted">local average</div>`;
+  return s.vs_avg < 0 ? `<div class="vsavg" style="color:var(--good)">${Math.abs(s.vs_avg).toFixed(1)}p below local avg</div>`
+                      : `<div class="vsavg" style="color:var(--bad)">${s.vs_avg.toFixed(1)}p above local avg</div>`;
+}
 function card(s, opts={}){
   let verdict = "";
   if (opts.mode === "near") {
@@ -278,11 +295,11 @@ function card(s, opts={}){
                                       : `${s.miles} mi away${s.extra_miles>0?` · ${s.extra_miles} extra mi round trip`:""}`;
   const on = ST.watched.has(s.id + "|" + prefs().fuel);
   return `<div class="card ${opts.best?"best":""}"><div class="st">
-    <div class="price">${s.price.toFixed(1)}<small>p</small></div>
+    <div class="price">${s.price.toFixed(1)}<small>p</small>${vsAvg(s)}</div>
     <div class="b"><div class="n">${esc(s.brand && !s.name.toUpperCase().includes(s.brand) ? s.brand+" · " : "")}${esc(s.name)}</div>
       <div class="small muted">${esc(where)}</div>
       <div class="small muted">Fill-up ${gbp(s.fill_cost)}${s.updated?` · price set ${esc(new Date(s.updated).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}`:""}</div>
-      ${verdict}</div></div>
+      ${verdict}${facilities(s)}</div></div>
     <div class="acts"><a class="btn small" href="${opts.mode==="route" ? viaUrl(s) : mapsUrl(s)}" target="_blank" rel="noopener" data-dir="${esc(s.id)}">${opts.mode==="route" ? (mapsApp()==="waze" ? "Go here first" : "Add as stop") : "Directions"}</a>
       <button class="btn ghost small" data-watch="${esc(s.id)}">${on?"🔔 Watching":"🔔 Alert me"}</button>
       <button class="btn ghost small" data-week="${esc(s.id)}">📈 7 days</button>
@@ -437,6 +454,7 @@ async function renderMap(){
     const pop = new maplibregl.Popup({offset:18, maxWidth:"260px"}).setHTML(`<b>${esc(s.name)}</b>
       <div class="small muted">${esc(s.brand)} · ${s.miles} mi away</div>
       <div style="margin:6px 0"><b style="font-size:20px">${s.price.toFixed(1)}p</b> · fill-up ${gbp(s.fill_cost)}</div>
+      ${facilities(s)}
       <div class="small">${s.saving > 0.05 ? `<span style="color:var(--good)">Worth it: saves ${gbp(s.saving)}</span>` : (s.id === (r.baseline||{}).id ? "Your nearest" : `<span style="color:var(--bad)">Not worth the drive</span>`)}</div>
       <div style="margin-top:8px;display:flex;gap:6px"><a class="btn small" href="${mapsUrl(s)}" target="_blank" rel="noopener" data-dir="${esc(s.id)}">Directions</a>
       <button class="btn ghost small" data-fav="${esc(s.id)}">${favs().includes(s.id) ? "★ Saved" : "☆ Save"}</button></div>`);

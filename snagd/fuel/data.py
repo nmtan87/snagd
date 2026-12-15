@@ -111,6 +111,11 @@ def conn(path: str | None = None) -> sqlite3.Connection:
         if path != ":memory:":
             c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        for col in ("amenities TEXT", "hours TEXT"):            # added Dec 2026
+            try:
+                c.execute(f"ALTER TABLE stations ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
         cache[path] = c
     return c
 
@@ -174,6 +179,86 @@ class Client:
 
 # ---------------- ingest ----------------
 
+# Facilities as the government data names them (nested yes/no flags), mapped to short labels.
+AMENITY_LABELS = [("toilet", "WC"), ("adblue", "AdBlue"), ("car_wash", "Car wash"), ("jet_wash", "Car wash"),
+                  ("lpg", "LPG"), ("air", "Air"), ("water", "Water"), ("ev", "EV charging"), ("charg", "EV charging"),
+                  ("shop", "Shop"), ("atm", "Cash machine"), ("cash_machine", "Cash machine"),
+                  ("food", "Food"), ("coffee", "Coffee"), ("hot_drink", "Coffee"), ("hgv", "HGV")]
+HDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _flags(obj, prefix=""):
+    """Every truthy leaf of a nested amenities object, as key paths; also plain string lists."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _flags(v, f"{prefix}{k}.")
+    elif isinstance(obj, list):
+        for v in obj:
+            if isinstance(v, str):
+                yield v.lower()
+            else:
+                yield from _flags(v, prefix)
+    elif obj is True or (isinstance(obj, str) and obj.strip().upper() in ("TRUE", "YES", "Y", "1")):
+        yield prefix.rstrip(".").lower()
+
+
+def amenity_tags(raw) -> list:
+    out = []
+    for key in _flags(raw or {}):
+        leaf = key.split(".")[-1]
+        for needle, label in AMENITY_LABELS:
+            if needle == "air" and not (leaf.startswith("air") or "_air" in leaf):
+                continue
+            if needle == "ev" and not (leaf == "ev" or leaf.startswith("ev_") or "_ev_" in leaf):
+                continue
+            if needle in leaf and label not in out:
+                out.append(label)
+                break
+    order = [lbl for _, lbl in AMENITY_LABELS]
+    return sorted(out, key=order.index)
+
+
+def _hhmm(t):
+    t = str(t or "")[:5]
+    return t if len(t) == 5 and t[2] == ":" else None
+
+
+def opening_hours(raw) -> dict | None:
+    """{'monday': '24h' | ['06:00','22:00'] | None, ...} from the government opening_times block."""
+    usual = (raw or {}).get("usual_days") if isinstance(raw, dict) else None
+    if not isinstance(usual, dict):
+        return None
+    out = {}
+    for d in HDAYS:
+        v = usual.get(d) or {}
+        if v.get("is_24_hours") in (True, "TRUE", "true", 1):
+            out[d] = "24h"
+            continue
+        o, cl = _hhmm(v.get("open_time") or v.get("open")), _hhmm(v.get("close_time") or v.get("close"))
+        out[d] = [o, cl] if o and cl and not (o == cl == "00:00") else None
+    return out if any(out.values()) else None
+
+
+def hours_now(hours: dict | None, now=None) -> dict:
+    """Today's hours and whether it's open right now, in UK time."""
+    if not hours:
+        return {}
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    t = now or _dt.datetime.now(ZoneInfo("Europe/London"))
+    if all(v == "24h" for v in hours.values()):
+        return {"open24": True, "open_now": True, "today": "Open 24 hours"}
+    today = hours.get(HDAYS[t.weekday()])
+    if today is None:
+        return {"open24": False, "open_now": None, "today": None}
+    if today == "24h":
+        return {"open24": False, "open_now": True, "today": "Open 24 hours today"}
+    o, cl = today
+    hm = t.strftime("%H:%M")
+    is_open = (o <= hm < cl) if o < cl else (hm >= o or hm < cl)     # overnight hours
+    return {"open24": False, "open_now": is_open, "today": f"{o}–{cl}"}
+
+
 def store_stations(c, rows: list) -> int:
     now = time.time()
     n = 0
@@ -188,14 +273,17 @@ def store_stations(c, rows: list) -> int:
         addr = ", ".join(string.capwords(x.strip().lower()) for x in (loc.get("address_line_1"), loc.get("address_line_2"),
                                                       loc.get("city")) if x and x.strip())
         closed = bool(s.get("temporary_closure") or s.get("permanent_closure"))
-        c.execute("""INSERT INTO stations (node_id,name,brand,address,postcode,lat,lng,motorway,supermarket,closed,updated)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(node_id) DO UPDATE SET name=excluded.name,
+        tags, hrs = amenity_tags(s.get("amenities")), opening_hours(s.get("opening_times"))
+        c.execute("""INSERT INTO stations (node_id,name,brand,address,postcode,lat,lng,motorway,supermarket,closed,updated,
+                     amenities,hours)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(node_id) DO UPDATE SET name=excluded.name,
                      brand=excluded.brand, address=excluded.address, postcode=excluded.postcode, lat=excluded.lat,
                      lng=excluded.lng, motorway=excluded.motorway, supermarket=excluded.supermarket,
-                     closed=excluded.closed, updated=excluded.updated""",
+                     closed=excluded.closed, updated=excluded.updated, amenities=excluded.amenities, hours=excluded.hours""",
                   (s["node_id"], nice((s.get("trading_name") or "").strip()), (s.get("brand_name") or "").strip().upper(),
                    addr, (loc.get("postcode") or "").upper(), lat, lng, int(bool(s.get("is_motorway_service_station"))),
-                   int(bool(s.get("is_supermarket_service_station"))), int(closed), now))
+                   int(bool(s.get("is_supermarket_service_station"))), int(closed), now,
+                   json.dumps(tags) if tags else None, json.dumps(hrs) if hrs else None))
         n += 1
     meta(c, "stations_at", now)
     return n
@@ -435,6 +523,8 @@ def nearby(c, lat, lng, fuel="E10", radius_mi=5.0, litres=40.0, mpg=45.0, limit=
     radius_km = radius_mi * MI
     rows = []
     for r in _rows_in_box(c, lat, lng, radius_km, fuel):
+        if not 90 <= r["price"] <= 300:                       # typos like 300p or 15p never make the list
+            continue
         d = km(lat, lng, r["lat"], r["lng"]) * ROAD_FACTOR
         if d <= radius_km * ROAD_FACTOR:
             rows.append((d, r))
@@ -443,21 +533,28 @@ def nearby(c, lat, lng, fuel="E10", radius_mi=5.0, litres=40.0, mpg=45.0, limit=
     rows.sort(key=lambda x: x[0])
     near_d, near = rows[0]
     base_cost = trip_cost(near["price"], litres, 2 * near_d, mpg)
+    sane = [r["price"] for _, r in rows if SANE[0] <= r["price"] <= SANE[1]]
+    avg = round(sum(sane) / len(sane), 1) if sane else None
     out = []
     for d, r in rows:
         cost = trip_cost(r["price"], litres, 2 * d, mpg)
         out.append({**_station(r), "miles": round(d / MI, 1), "price": r["price"],
                     "fill_cost": round(cost, 2), "saving": round(base_cost - cost, 2),
-                    "extra_miles": round(2 * (d - near_d) / MI, 1)})
+                    "extra_miles": round(2 * (d - near_d) / MI, 1),
+                    "vs_avg": round(r["price"] - avg, 1) if avg is not None else None})
     out.sort(key=lambda s: (s["fill_cost"], s["miles"]))
-    return {"stations": out[:limit], "baseline": {**_station(near), "price": near["price"],
-                                                   "miles": round(near_d / MI, 1)}}
+    return {"stations": out[:limit], "local_avg": avg, "local_n": len(sane),
+            "baseline": {**_station(near), "price": near["price"], "miles": round(near_d / MI, 1)}}
 
 
 def _station(r) -> dict:
+    keys = r.keys()
+    tags = json.loads(r["amenities"]) if "amenities" in keys and r["amenities"] else []
+    hrs = json.loads(r["hours"]) if "hours" in keys and r["hours"] else None
     return {"id": r["node_id"], "name": r["name"], "brand": r["brand"], "address": r["address"],
             "postcode": r["postcode"], "lat": r["lat"], "lng": r["lng"], "updated": r["changed_at"],
-            "motorway": bool(r["motorway"]), "supermarket": bool(r["supermarket"])}
+            "motorway": bool(r["motorway"]), "supermarket": bool(r["supermarket"]),
+            "facilities": tags, **hours_now(hrs)}
 
 
 def _point_seg_km(p, a, b):

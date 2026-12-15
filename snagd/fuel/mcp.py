@@ -113,7 +113,10 @@ def _maps(s, via_from=None, via_to=None) -> str:
 def _row(s, extra=None) -> dict:
     out = {"station_id": s["id"], "name": s["name"], "brand": s["brand"], "address": s["address"],
            "postcode": s["postcode"], "price_pence": s["price"], "price_set_at": s.get("updated"),
-           "miles_away": s.get("miles"), "directions": _maps(s)}
+           "miles_away": s.get("miles"), "directions": _maps(s),
+           "facilities": s.get("facilities") or [], "hours_today": s.get("today"), "open_now": s.get("open_now")}
+    if s.get("vs_avg") is not None:
+        out["pence_vs_local_average"] = s["vs_avg"]
     for k in ("fill_cost", "saving", "extra_miles", "off_route_miles", "miles_along"):
         if k in s:
             out[k if k != "fill_cost" else "fill_up_cost_gbp"] = s[k]
