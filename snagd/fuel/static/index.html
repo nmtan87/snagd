@@ -40,7 +40,7 @@ padding:12px 14px;background:var(--brand);color:#fff;cursor:pointer;text-decorat
 .tag.good{background:var(--goodbg);color:var(--good)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.n{background:#eef2f1;color:var(--brand2)}
 .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .facs{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.facs span{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;
-background:#eef2f1;color:var(--brand2)}.facs .open{background:var(--goodbg);color:var(--good)}.facs .shut{background:var(--badbg);color:var(--bad)}
+background:#eef2f1;color:var(--brand2)}.facs .open{background:var(--goodbg);color:var(--good)}.facs .shut{background:var(--badbg);color:var(--bad)}.facs .shop{background:#fff4e0;color:#8a5a00}
 .vsavg{font-size:12px;font-weight:700;margin-top:2px}
 .best{border:2px solid var(--good)}
 nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;
@@ -273,7 +273,8 @@ function facilities(s){
   if (s.open24) bits.push(`<span class="open">24 hours</span>`);
   else if (s.open_now === true) bits.push(`<span class="open">Open · ${esc(s.today||"")}</span>`);
   else if (s.open_now === false) bits.push(`<span class="shut">Closed now · ${esc(s.today||"")}</span>`);
-  (s.facilities||[]).forEach(f => bits.push(`<span>${esc(f)}</span>`));
+  if (s.shop) bits.push(`<span class="shop">🛒 ${esc(s.shop)}</span>`);
+  (s.facilities||[]).filter(f => !(s.shop && f === "Shop")).forEach(f => bits.push(`<span>${esc(f)}</span>`));
   return bits.length ? `<div class="facs">${bits.join("")}</div>` : "";
 }
 function vsAvg(s){

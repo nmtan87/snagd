@@ -550,6 +550,29 @@ def nearby(c, lat, lng, fuel="E10", radius_mi=5.0, litres=40.0, mpg=45.0, limit=
             "baseline": {**_station(near), "price": near["price"], "miles": round(near_d / MI, 1)}}
 
 
+# Shop on site, read from the forecourt's trading name (the government data has no shop-brand field).
+SHOPS = [("little waitrose", "Little Waitrose"), ("waitrose", "Little Waitrose"), ("m&s", "M&S Food"),
+         ("m & s", "M&S Food"), ("marks & spencer", "M&S Food"), ("marks and spencer", "M&S Food"),
+         ("asda express", "Asda Express"), ("asda", "Asda"), ("tesco express", "Tesco Express"), ("tesco", "Tesco"),
+         ("sainsbury", "Sainsbury's"), ("morrisons daily", "Morrisons Daily"), ("morrisons", "Morrisons"),
+         ("co-op", "Co-op"), ("coop", "Co-op"), ("co op", "Co-op"), ("spar", "Spar"), ("londis", "Londis"),
+         ("budgens", "Budgens"), ("nisa", "Nisa"), ("costcutter", "Costcutter"), ("one stop", "One Stop"),
+         ("premier", "Premier"), ("mace", "Mace"), ("centra", "Centra"), ("lidl", "Lidl"), ("aldi", "Aldi")]
+SUPERMARKET_BRANDS = {"ASDA": "Asda", "TESCO": "Tesco", "SAINSBURY'S": "Sainsbury's", "SAINSBURYS": "Sainsbury's",
+                      "MORRISONS": "Morrisons", "WAITROSE": "Waitrose", "CO-OP": "Co-op"}
+
+
+def shop_name(name, brand, supermarket=False):
+    import re
+    n = f" {(name or '').lower()} "
+    for needle, label in SHOPS:
+        if re.search(r"(?<![a-z])" + re.escape(needle) + r"(?![a-z])", n):
+            return label
+    if supermarket:
+        return SUPERMARKET_BRANDS.get((brand or "").upper(), "Supermarket")
+    return None
+
+
 def _station(r) -> dict:
     keys = r.keys()
     tags = json.loads(r["amenities"]) if "amenities" in keys and r["amenities"] else []
@@ -557,7 +580,7 @@ def _station(r) -> dict:
     return {"id": r["node_id"], "name": r["name"], "brand": r["brand"], "address": r["address"],
             "postcode": r["postcode"], "lat": r["lat"], "lng": r["lng"], "updated": r["changed_at"],
             "motorway": bool(r["motorway"]), "supermarket": bool(r["supermarket"]),
-            "facilities": tags, **hours_now(hrs)}
+            "facilities": tags, "shop": shop_name(r["name"], r["brand"], bool(r["supermarket"])), **hours_now(hrs)}
 
 
 def _point_seg_km(p, a, b):

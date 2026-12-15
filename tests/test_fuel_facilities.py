@@ -60,3 +60,14 @@ def test_silly_prices_dropped():
     c.execute("UPDATE prices SET price=300.9 WHERE node_id='near'")
     ids = [s["id"] for s in data.nearby(c, 51.4625, -0.138, "E10", 10)["stations"]]
     assert "near" not in ids
+
+
+def test_shop_name():
+    assert data.shop_name("Shell Little Waitrose Battersea", "SHELL") == "Little Waitrose"
+    assert data.shop_name("Asda Clapham Express Petrol", "ASDA") == "Asda"
+    assert data.shop_name("Texaco Asda Express Tooting", "TEXACO") == "Asda Express"
+    assert data.shop_name("BP M&S Food Vauxhall", "BP") == "M&S Food"
+    assert data.shop_name("Esso Sparkford", "ESSO") is None          # 'spar' inside a word doesn't count
+    assert data.shop_name("Tesco Extra Brixton", "TESCO", True) == "Tesco"
+    assert data.shop_name("Brixton Hill", "SAINSBURY'S", True) == "Sainsbury's"
+    assert data.shop_name("Kennington Service Station", "ESSO") is None
