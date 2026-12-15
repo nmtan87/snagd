@@ -578,6 +578,12 @@ def sitemap():
                     headers={"Cache-Control": "public, max-age=3600"})
 
 
+@router.get("/llms.txt")
+def llms_txt():
+    return FileResponse(STATIC / "llms.txt", media_type="text/plain; charset=utf-8",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
+
 @router.get("/robots.txt")
 def robots():
     from . import pages

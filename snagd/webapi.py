@@ -732,6 +732,8 @@ async def _val(_, exc):
 # FillScout (fuel prices) lives under /fuel; its poller only runs once Fuel Finder keys are in .env
 from .fuel import api as fuel_api, data as fuel_data  # noqa: E402
 app.include_router(fuel_api.router)
+from .fuel import mcp as fuel_mcp  # noqa: E402
+app.include_router(fuel_mcp.router)
 
 
 @app.middleware("http")

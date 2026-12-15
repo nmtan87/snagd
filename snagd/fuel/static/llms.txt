@@ -1,0 +1,29 @@
+# FillScout
+
+> Free UK petrol and diesel price finder at https://fillscout.co.uk. Live prices for about 8,000 UK forecourts from the UK Government Fuel Finder scheme (forecourts must report price changes within 30 minutes), refreshed every 15 minutes. No account needed.
+
+FillScout answers "where should I fill up?" rather than just "where is cheapest?":
+
+- Ranks forecourts by the cost of the whole fill-up, including the fuel used to drive there and back, and says whether a cheaper forecourt is worth the drive compared with the nearest one.
+- Finds the cheapest forecourt along a route and opens Google Maps, Apple Maps or Waze with it added as a stop.
+- Price alerts when a chosen forecourt changes its price.
+- 7-day price history for every forecourt, and which weekday tends to be cheapest locally.
+- Number-plate lookup (DVLA) to set fuel type and estimated mpg, with MOT and tax due dates and MOT reminders.
+
+## Connector for AI assistants
+
+FillScout has a free MCP server (Streamable HTTP, no authentication): https://fillscout.co.uk/mcp
+
+Tools: find_cheapest_fuel (by place or postcode, ranked by total fill-up cost), cheapest_fuel_on_route (start and destination), fuel_prices_in_area (local vs UK average), station_price_history (last 7 days at one forecourt). Prices are in pence per litre and include when each price was last set.
+
+## Pages
+
+- [Find fuel near you](https://fillscout.co.uk/): the main tool (search, route, alerts, map)
+- [Petrol and diesel prices by town](https://fillscout.co.uk/petrol-prices/): a page for every UK town and London postcode district, updated with live prices
+- [Privacy](https://fillscout.co.uk/privacy)
+
+## Notes
+
+- Prices are what forecourts report to the government scheme; drivers should check the pump.
+- Coverage depends on forecourts reporting; a small share may be missing or out of date. Each price shows when it was set.
+- Contact: hello@fillscout.co.uk
