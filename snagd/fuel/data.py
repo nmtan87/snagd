@@ -456,6 +456,9 @@ def mot_reminders(c, today: str | None = None, push=_push) -> int:
 def refresh(client: Client, c=None, push=_push) -> dict:
     c = c or conn()
     out = {}
+    if meta(c, "amenities_v") != "1":          # one-off: refetch forecourts so facilities/hours fill in now
+        meta(c, "stations_at", 0)
+        meta(c, "amenities_v", "1")
     if time.time() - float(meta(c, "stations_at") or 0) > STATIONS_EVERY:
         out["stations"] = store_stations(c, client.all("pfs"))
     changes = store_prices(c, client.all("pfs/fuel-prices"))
