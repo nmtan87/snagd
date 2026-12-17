@@ -142,7 +142,7 @@ def _page(title, desc, canonical, body, up="../"):
 <header><a href="{up}">⛽ FillScout</a></header><main>{body}</main>
 <footer>Prices from the UK Government Fuel Finder scheme, used under the Open Government Licence. Forecourts must
 report changes within 30 minutes, but check the pump before you fill. <a href="{up}privacy">Privacy</a> ·
-<a href="mailto:hello@fillscout.co.uk">hello@fillscout.co.uk</a></footer></body></html>"""
+<!--email_off--><a href="mailto:hello@fillscout.co.uk">hello@fillscout.co.uk</a><!--/email_off--></footer></body></html>"""
 
 
 def _table(rows, limit=15):
